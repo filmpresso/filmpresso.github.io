@@ -1,0 +1,33 @@
+# Filmpresso Android paketini derler. Anahtar burada durmaz: paket imzasız çıkar, bilgisayarda imzalanır.
+name: Android paketi
+on:
+  push:
+    branches: [android]
+permissions:
+  contents: write
+jobs:
+  paket:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: ./gradlew --no-daemon assembleRelease bundleRelease
+      - name: Çıktıyı ayrı dala koy
+        run: |
+          mkdir /tmp/cikti
+          cp app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab /tmp/cikti/
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          for f in /tmp/cikti/*.apk; do $BT/aapt2 dump badging $f > /tmp/cikti/bilgi.txt; $BT/zipalign -c -v 4 $f | tail -1 >> /tmp/cikti/bilgi.txt; done
+          git config user.name filmpresso-paket
+          git config user.email noreply@github.com
+          git checkout --orphan android-cikti
+          git rm -rfq .
+          rm -rf app build .gradle
+          cp /tmp/cikti/* .
+          git add -A
+          git commit -qm "Android paketi (imzasız)"
+          git push -fq origin android-cikti
