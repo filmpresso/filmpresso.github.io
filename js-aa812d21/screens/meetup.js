@@ -2,11 +2,12 @@
 import { html, useState } from '../lib.js';
 import { go, patchParams } from '../nav.js';
 import { api, get, meetup, pendingFor, someone as person, standingOf } from '../store.js';
-import { commonFilms, freeSeats, listingTags, meetAt, seatText, STANDING_TEXT, time, treatSentence } from '../rules.js';
+import { canReview, commonFilms, freeSeats, listingTags, meetAt, seatText, STANDING_TEXT, time, treatSentence } from '../rules.js';
 import { FilmCard, filmInfo } from '../films.js';
 import { nowFilm } from '../cinemas.js';
 import { FilmFacts, SessionLink } from '../shelf.js';
 import { attempt, Confirm, Face, Icon, notify, openPerson, Pass, Problem, Sheet, Tags, Top, Verified } from '../ui.js';
+import { statLine } from './friends.js';
 
 const Gone = () => html`<div class="screen"><${Top} /><div class="card empty"><h1 tabindex="-1">Bu buluşma artık yok</h1><button class="btn slim auto" onClick=${() => go('home')}>Buluşmalara dön</button></div></div>`;
 
@@ -55,7 +56,7 @@ export function Meetup({ id, join }) {
       ${others.length > 0 && html`<button class=${`btn ${waiting ? 'calm' : ''}`} onClick=${() => go('chat', { id })}>Sohbeti aç</button>`}
       ${!waiting && !others.length && html`<p class="strong">Buluşman ilanda. Biri katılmak isteyince burada göreceksin.</p>`}
       <button class="link red" onClick=${() => setOpen('cancel')}>Buluşmayı iptal et</button>`
-  }[st] || html`<p class="strong">${STANDING_TEXT[st]}</p><button class="btn calm" onClick=${() => go('home')}>Diğer buluşmalara bak</button>`;
+  }[st] || html`<p class="strong">${STANDING_TEXT[st]}</p>${canReview(m, 'me') && html`<button class="btn" onClick=${() => go('review', { id })}>Filmi ve buluşmayı değerlendir</button>`}<button class="btn calm" onClick=${() => go('home')}>Diğer buluşmalara bak</button>`;
 
   return html`<div class="screen">
     <${Top} />
@@ -98,6 +99,7 @@ export function Requests({ id }) {
       return html`<article class="card stack" key=${r.id}>
         <button class="row" style="text-align:left" onClick=${() => openPerson(p.id)}><${Face} who=${p} /><span class="grow"><b style="font-size:18px">${p.name}, ${p.age}</b><br /><${Verified} who=${p} /></span><${Icon} name="next" /></button>
         ${r.note && html`<p>${r.note}</p>`}
+        ${statLine(p.stats) && html`<p class="mute small">${statLine(p.stats)}</p>`}
         ${common.length > 0 && html`<p class="note small"><b>Ortak filmler:</b> ${common.join(', ')}</p>`}
         ${r.status === 'pending' && html`<div class="row tight"><button class="btn onpaper slim" onClick=${() => decide(r, 'rejected')}>Bu sefer değil</button><button class="btn dark slim" onClick=${() => decide(r, 'accepted')}>Kabul et</button></div>`}
         ${r.status === 'accepted' && html`<button class="btn slim" onClick=${() => go('chat', { id })}>Sohbeti aç</button>`}

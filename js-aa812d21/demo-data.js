@@ -2,13 +2,16 @@
 import { nextWeekday } from './rules.js';
 
 const f = (title, stars) => ({ title, stars });
+const kisi = (title) => ({ title, kind: 'kisi' }), film = (title) => ({ title });
 export const PEOPLE = [
   { id: 'deniz', name: 'Deniz', age: 27, district: 'Muratpaşa', color: 'yellow', verified: true, bio: 'Bilimkurguyu büyük perdede severim. Film bitince hemen kalkmam, kahve eşliğinde konuşalım.',
     habits: ['Altyazılı izler', 'Arka sıra', 'Filmden sonra kahve', 'Yeni arkadaşlar arıyor'],
-    films: [f('Arrival', 5), f('Interstellar', 5), f('Kış Uykusu', 4), f('Parasite', 4), f('Her', 5), f('Vizontele', 4)] },
+    films: [f('Arrival', 5), f('Interstellar', 5), f('Kış Uykusu', 4), f('Parasite', 4), f('Her', 5), f('Vizontele', 4)],
+    favs: { yonetmen: kisi('Denis Villeneuve'), defalarca: film('Arrival'), klasik: film('Titanik'), sinemada: 'jenerik', aglama: 'toz', bitince: 'iki' }, stats: { met: 4, again: 3, tags: { sohbet: 3, dakik: 2 } } },
   { id: 'ece', name: 'Ece', age: 31, district: 'Konyaaltı', color: 'green', verified: true, bio: 'Kahve bende, film önerisi sizde. Fırsat buldukça altyazılı seansa giderim.',
     habits: ['Altyazılı izler', 'Orta sıra', 'Filmden sonra kahve'],
-    films: [f('Parasite', 5), f('Whiplash', 5), f('Amélie', 4), f('Ahlat Ağacı', 4)] },
+    films: [f('Parasite', 5), f('Whiplash', 5), f('Amélie', 4), f('Ahlat Ağacı', 4)],
+    favs: { yonetmen: kisi('Nuri Bilge Ceylan'), aglatan: film('Babam ve Oğlum'), sinemada: 'kim', tat: 'karisik' }, stats: { met: 7, again: 6, tags: { sohbet: 5, bilgi: 4, nazik: 2 } } },
   { id: 'mert', name: 'Mert', age: 24, district: 'Kepez', color: 'blue', verified: true, bio: 'Yeşilçam’dan bugüne Türk sinemasında ne varsa izlerim.',
     habits: ['Jeneriği sonuna kadar izler', 'Yeni arkadaşlar arıyor'],
     films: [f('Vizontele', 5), f('Eşkıya', 5), f('G.O.R.A.', 4), f('Ahlat Ağacı', 3)] },

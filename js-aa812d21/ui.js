@@ -1,7 +1,7 @@
 // Ekranların ortak parçaları
 import { html, useEffect, useRef, useState } from './lib.js';
 import { back, go } from './nav.js';
-import { api, DEMO, someone as person } from './store.js';
+import { api, DEMO, photoUrl, someone as person } from './store.js';
 import { dayLong, dayMonth, HABITS, REPORT_REASONS, time } from './rules.js';
 
 /* ---- ikonlar ---- */
@@ -19,6 +19,8 @@ const PATHS = {
   close: 'M6 6l12 12M18 6L6 18',
   mail: 'M3 6h18v12H3zM3.500 7l8.500 6.500L20.500 7',
   out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  camera: 'M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4zM12 10a3.300 3.300 0 1 0 0 6.600 3.300 3.300 0 0 0 0-6.600z',
+  heart: 'M12 20C6 15.500 3.500 12.500 3.500 9a4.400 4.400 0 0 1 8.500-1.600A4.400 4.400 0 0 1 20.500 9c0 3.500-2.500 6.500-8.500 11z',
   pin: 'M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.800 12 21 12 21zM12 12a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
   shield: 'M12 3l7.500 3v5.500c0 4.600-3.200 8.100-7.500 9.500-4.300-1.400-7.500-4.900-7.500-9.500V6zM8.500 12l2.500 2.500 4.500-5'
 };
@@ -26,7 +28,12 @@ export const Icon = ({ name, size = 22, weight = 2 }) => html`<svg aria-hidden="
 export const Star = ({ size = 24 }) => html`<svg aria-hidden="true" width=${size} height=${size} viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l2.700 5.700 6.300.8-4.600 4.300 1.200 6.200-5.600-3-5.600 3 1.200-6.200L3 9.500l6.300-.8z" /></svg>`;
 
 /* ---- kişi ---- */
-export const Face = ({ who, size = '' }) => html`<span class=${`face ${size}`} style=${{ background: `var(--${who.color || 'yellow'})` }} aria-hidden="true">${who.photo ? html`<img src=${who.photo} alt="" />` : [...who.name][0]}</span>`;
+// Fotoğraf yoksa ya da açılmazsa adının ilk harfi görünür.
+export function Face({ who, size = '' }) {
+  const src = photoUrl(who.photo);
+  const [bad, setBad] = useState('');
+  return html`<span class=${`face ${size}`} style=${{ background: `var(--${who.color || 'yellow'})` }} aria-hidden="true">${src && src !== bad ? html`<img src=${src} alt="" onError=${() => setBad(src)} />` : [...who.name][0]}</span>`;
+}
 export const openPerson = (pid) => (pid === 'me' ? go('profile') : go('person', { id: pid }));
 export const Verified = ({ who }) => (who.verified ? html`<span class="tag ok">Kimliği doğrulandı</span>` : html`<span class="tag plain">Kimliği henüz doğrulanmadı</span>`);
 
@@ -58,6 +65,13 @@ export function Choice({ label, className, value, options, onPick }) {
     <button type="button" role="radio" key=${o.value} class=${o.className} aria-checked=${o.value === value} aria-label=${o.aria}
       tabindex=${o.value === value || (!known && i === 0) ? 0 : -1} onClick=${() => onPick(o.value)}>${o.label}</button>`)}</div>`;
 }
+
+// Arama kutusu
+export const SearchBox = ({ label, value, onText }) => html`<form class="find" role="search" onSubmit=${(e) => { e.preventDefault(); document.activeElement.blur(); }}>
+  <label class="sr" for="film-search">${label}</label><${Icon} name="search" />
+  <input id="film-search" value=${value} maxlength="60" placeholder=${label} autocomplete="off" enterkeyhint="search" onInput=${(e) => onText(e.target.value)} />
+  ${value && html`<button type="button" class="x" aria-label="Aramayı temizle" onClick=${() => onText('')}><${Icon} name="close" size="18" /></button>`}
+</form>`;
 
 /* ---- alttan açılan pencere ---- */
 export function Sheet({ title, onClose, children }) {
@@ -116,8 +130,8 @@ export const HabitPicker = ({ habits, onChange }) => html`<div class="tags" role
   return html`<button type="button" class="pill" key=${h} aria-pressed=${on} onClick=${() => onChange(on ? habits.filter((x) => x !== h) : [...habits, h])}>${h}</button>`;
 })}</div>`;
 
-// Fotoğraf cihazda küçültülür; deneme sürümünde telefondan çıkmaz.
-async function shrink(file, width = 312, height = 372) {
+// Fotoğraf cihazda küçültülür ve yeniden çizilir; böylece içindeki konum ve çekim bilgisi de silinir.
+async function shrink(file, width = 468, height = 558) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -134,7 +148,10 @@ async function shrink(file, width = 312, height = 372) {
 }
 export function PhotoPicker({ who, onChange }) {
   const [problem, setProblem] = useState('');
-  if (!DEMO) return null; // fotoğraflar, yayımlanmadan önce onaydan geçirecek bölüm hazır olunca açılacak
+  const { waiting, refused } = who.photoStatus || {};
+  const hint = who.photo && who.photo === waiting ? 'Onay bekliyor, şimdilik yalnızca sen görüyorsun.'
+    : refused && !who.photo?.startsWith('data:') ? 'Son fotoğrafın onaylanmadı. Yüzünün göründüğü başka bir tane dene.'
+    : who.photo ? '' : `İsteğe bağlı. Yüzünün göründüğü bir fotoğraf güven verir.${DEMO ? '' : ' Diğer üyeler onaylanınca görür.'}`;
   const pick = async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
@@ -143,9 +160,10 @@ export function PhotoPicker({ who, onChange }) {
   };
   return html`<div class="row">
     <${Face} who=${who.name.trim() ? who : { ...who, name: '?' }} size="big" />
-    <div class="stack tight">
+    <div class="stack tight" style="align-items:flex-start">
       <label class="btn calm slim auto file">${who.photo ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle'}<input class="sr" type="file" accept="image/*" onChange=${pick} /></label>
-      ${who.photo ? html`<button type="button" class="link" onClick=${() => onChange(null)}>Fotoğrafı kaldır</button>` : html`<p class="hint">İsteğe bağlı. Yüzünün göründüğü bir fotoğraf güven verir.</p>`}
+      ${hint && html`<p class="hint">${hint}</p>`}
+      ${who.photo && html`<button type="button" class="link" onClick=${() => onChange(null)}>Fotoğrafı kaldır</button>`}
       ${problem && html`<${Problem} text=${problem} />`}
     </div>
   </div>`;

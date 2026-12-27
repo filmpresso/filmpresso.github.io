@@ -39,8 +39,51 @@ Dağ II|2016|aksiyon|dağ 2
 Kelebekler|2018|komedi|butterflies
 Muhsin Bey|1987|muzik
 Mustang|2015|dram
-Uzak|2002|dram|distant`;
+Uzak|2002|dram|distant
+Kader|2006|dram|destiny
+Yeraltı|2012|dram|inside
+Bal|2010|dram|honey
+Sarmaşık|2015|gerilim|ivy
+Hayat|2023|dram
+Duvara Karşı|2004|dram|head-on gegen die wand
+Yaşamın Kıyısında|2007|dram|the edge of heaven
+Üç Maymun|2008|gerilim|three monkeys
+İklimler|2006|romantik|climates
+Susuz Yaz|1963|dram|dry summer
+Sevmek Zamanı|1965|romantik|time to love
+Vesikalı Yarim|1968|romantik
+Umut|1970|dram|hope
+Yol|1982|dram
+Anayurt Oteli|1987|dram|motherland hotel
+Uçurtmayı Vurmasınlar|1989|dram
+Tabutta Rövaşata|1996|dram
+Takva|2006|dram
+Sonbahar|2008|dram|autumn
+Vavien|2009|komedi
+Sen Aydınlatırsın Geceyi|2013|fantastik
+Abluka|2015|gerilim|frenzy
+Karanlık Gece|2022|gerilim
+Kız Kardeşler|2019|dram|a tale of three sisters
+Okul Tıraşı|2021|dram|brother’s keeper
+İki Şafak Arasında|2021|gerilim|between two dawns
+Nuh Tepesi|2019|dram|noah land
+Hemme’nin Öldüğü Günlerden Biri|2024|dram
+Mukadderat|2024|komedi
+Gemide|1998|suc
+Hayat Var|2008|dram
+Kosmos|2010|dram`;
 const WORLD = `
+Bir Ayrılık|2011|dram|a separation
+Alev Almış Bir Genç Kızın Portresi|2019|romantik|portrait of a lady on fire
+Güneş Sonrası|2022|dram|aftersun
+Bir Düşüşün Anatomisi|2023|gerilim|anatomy of a fall
+İz Sürücü|1979|bilimkurgu|stalker
+Dünyanın En Kötü İnsanı|2021|romantik|the worst person in the world
+Paris, Texas|1984|dram
+Başka Bir Hayatta|2023|romantik|past lives
+Arakçılar|2018|dram|shoplifters
+Kirazın Tadı|1997|dram|taste of cherry
+Anora|2024|komedi
 Interstellar|2014|bilimkurgu|yıldızlararası
 Parasite|2019|gerilim|parazit
 Arrival|2016|bilimkurgu|geliş
@@ -121,13 +164,25 @@ const parse = (text, turkish) => text.trim().split('\n').map((line) => {
   const [title, year, kind, also = ''] = line.split('|');
   return { title, year, kind, turkish, key: titleKey(title), words: titleKey(`${title} ${also}`) };
 });
-const [a, b] = [parse(TURKISH, true), parse(WORLD, false)];
-// Rafta yerli ve yabancı filmler karışık dursun.
-export const CATALOG = b.flatMap((film, i) => (i % 2 === 0 && a[i / 2] ? [film, a[i / 2]] : [film]));
+// Festival rafında da görünecekler; Türk filmlerinde listenin çoğu böyle olduğu için olmayanlar sayılır.
+const POPULAR = new Set(['Vizontele', 'Eşkıya', 'G.O.R.A.', 'Babam ve Oğlum', 'Organize İşler', 'Hababam Sınıfı', 'Issız Adam', '7. Koğuştaki Mucize', 'Aile Arasında', 'Müslüm', 'Düğün Dernek', 'Ayla', 'Her Şey Çok Güzel Olacak', 'Bergen', 'Neşeli Günler', 'Tosun Paşa', 'Hokkabaz', 'Dedemin İnsanları', 'Süt Kardeşler', 'Züğürt Ağa', 'Dağ II'].map(titleKey));
+const PRIZED = new Set(['Bir Ayrılık', 'Alev Almış Bir Genç Kızın Portresi', 'Güneş Sonrası', 'Bir Düşüşün Anatomisi', 'İz Sürücü', 'Dünyanın En Kötü İnsanı', 'Paris, Texas', 'Başka Bir Hayatta', 'Arakçılar', 'Kirazın Tadı', 'Anora', 'Parasite', 'Ruhların Kaçışı', 'Aşk Zamanı', 'Mükemmel Günler', 'Cennet Sineması', 'Zavallılar', 'Cevher', 'Piyanist'].map(titleKey));
+const [turkish, world] = [parse(TURKISH, true), parse(WORLD, false)];
+for (const f of turkish) f.festival = !POPULAR.has(f.key);
+for (const f of world) f.festival = PRIZED.has(f.key);
+// Raf yerli ve festival filmleriyle başlar: her sayfada 8 yerli festival, 7 dünya festivali, 5 yerli ve 4 yabancı çok izlenen.
+// Sunucudaki "Önerilen" rafı da aynı oranla kurulur.
+const SHARE = [8, 7, 5, 4];
+const weave = (lists) => lists.flatMap((list, k) => list.map((x, i) => [(i + 0.5) / list.length, k, x])).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(([, , x]) => x);
+const pages = (lists) => (lists.some((l) => l.length) ? [...weave(lists.map((l, k) => l.slice(0, SHARE[k]))), ...pages(lists.map((l, k) => l.slice(SHARE[k])))] : []);
+const split = (list) => [list.filter((f) => f.festival), list.filter((f) => !f.festival)];
+const [[art, popular], [prized, known]] = [split(turkish), split(world)];
+export const CATALOG = pages([art, prized, popular, known]);
 const byKey = new Map(CATALOG.map((f) => [f.key, f]));
 export const SHELVES = [
-  { value: 'all', label: 'Tümü', test: () => true },
+  { value: 'all', label: 'Önerilen', test: () => true },
   { value: 'tr', label: 'Türk filmleri', test: (f) => f.turkish },
+  { value: 'festival', label: 'Festival ve sanat', test: (f) => f.festival },
   { value: 'bilimkurgu', label: 'Bilimkurgu' },
   { value: 'komedi', label: 'Komedi' },
   { value: 'dram', label: 'Dram', kinds: ['dram', 'tarih', 'muzik'] },
@@ -138,10 +193,10 @@ export const SHELVES = [
   { value: 'fantastik', label: 'Fantastik' },
   { value: 'korku', label: 'Korku' }
 ].map((s) => ({ ...s, test: s.test || ((f) => (s.kinds || [s.value]).includes(f.kind)) }));
-// Önce adı aranan harflerle başlayanlar, sonra içinde o kelime geçenler.
+// Önce adı tam tutan, sonra aranan harflerle başlayanlar, sonra içinde o kelime geçenler.
 export function search(text) {
   const q = titleKey(text);
-  const rank = (f) => (f.key.startsWith(q) ? 0 : ` ${f.words}`.includes(` ${q}`) ? 1 : q.length > 3 && f.words.includes(q) ? 2 : 9);
+  const rank = (f) => (f.key === q ? -1 : f.key.startsWith(q) ? 0 : ` ${f.words}`.includes(` ${q}`) ? 1 : q.length > 3 && f.words.includes(q) ? 2 : 9);
   return q ? CATALOG.map((f) => [rank(f), f]).filter(([r]) => r < 9).sort((x, y) => x[0] - y[0]).map(([, f]) => f) : [];
 }
 
@@ -170,9 +225,10 @@ const ART = {
   kum: `<path class="a" d="M30 10h40c0 17-13 21-15 30 2 9 15 13 15 30H30c0-17 13-21 15-30-2-9-15-13-15-30z"/><path class="d" d="M35 22h30c-3 7-10 11-13 16v14c5 2 12 7 14 16H34c2-9 9-14 14-16V38c-3-5-10-9-13-16z"/><rect class="m" x="22" y="1" width="56" height="10" rx="5"/><rect class="m" x="22" y="69" width="56" height="10" rx="5"/><path class="lm" d="M27 10v60M73 10v60" stroke-width="3.500"/>`,
   mikrofon: `<g transform="rotate(35 46 40)"><path class="m" d="M36 32h20l-5 44H41z"/><circle class="a" cx="46" cy="17" r="17"/><path class="lz" d="M31 10h30M29 19h34M40 1v33M52 1v33" stroke-width="2"/><rect class="d" x="32" y="28" width="28" height="8" rx="4"/></g><path class="la" d="M76 58V36l14-4v20" stroke-width="4"/><circle class="a" cx="72" cy="59" r="5.500"/><circle class="a" cx="86" cy="53" r="5.500"/>`,
   dag: `<circle class="a" cx="74" cy="26" r="18"/><path class="d" d="M34 84l34-50 52 50z"/><path class="m" d="M-20 84L36 18l54 66z"/><path class="a" d="M36 18l16 20-8-2-7 6-7-6-9 2z"/><path class="lm" d="M36 18V2" stroke-width="3"/><path class="a" d="M37 1l14 5-14 6z"/>`,
+  kisi: `${spark(16, 18, 8)}${spark(85, 24, 7)}<path class="m" d="M12 94c0-26 17-38 38-38s38 12 38 38z"/><circle class="a" cx="50" cy="32" r="20"/><path class="d" d="M30 30c0-14 9-22 20-22s20 8 20 22c-6-7-12-9-20-9s-14 2-20 9z"/>`,
   klaket: `<g transform="rotate(-14 16 32)"><rect class="m" x="12" y="14" width="76" height="14" rx="3"/><path class="a" d="M22 14h11l-7 14H15zM45 14h11l-7 14H38zM68 14h11l-7 14H61z"/></g><rect class="m" x="12" y="32" width="76" height="44" rx="5"/><path class="a" d="M42 42l20 12-20 12z"/>`
 };
-const KINDS = { bilimkurgu: ['gezegen', 'roket'], dram: ['sahne', 'pencere', 'yol'], komedi: ['gozluk', 'cay'], romantik: ['fincan', 'mektup'], aksiyon: ['araba', 'saat'], gerilim: ['anahtar', 'labirent'], suc: ['buyutec', 'anahtar'], korku: ['ev'], animasyon: ['kalem', 'ucurtma'], fantastik: ['kitap'], kahraman: ['maske'], tarih: ['kum'], muzik: ['mikrofon'], macera: ['dag'], own: ['klaket'] };
+const KINDS = { bilimkurgu: ['gezegen', 'roket'], dram: ['sahne', 'pencere', 'yol'], komedi: ['gozluk', 'cay'], romantik: ['fincan', 'mektup'], aksiyon: ['araba', 'saat'], gerilim: ['anahtar', 'labirent'], suc: ['buyutec', 'anahtar'], korku: ['ev'], animasyon: ['kalem', 'ucurtma'], fantastik: ['kitap'], kahraman: ['maske'], tarih: ['kum'], muzik: ['mikrofon'], macera: ['dag'], kisi: ['kisi'], own: ['klaket'] };
 export const ART_NAMES = Object.keys(ART);
 const THEMES = 7;
 // Aynı türün çizimleri ve renkleri sırayla değişir; yan yana iki kart birbirine benzemez.
@@ -196,14 +252,14 @@ export function filmInfo(film) {
 const width = (word) => [...word].reduce((n, c) => n + ('iıljtfrIİ.,:’-'.includes(c) ? 0.55 : 'mwMWOÖ'.includes(c) ? 1.4 : 1), 0);
 const isLong = (title) => title.split(/[\s-]/).some((word) => width(word) > 9.4);
 export const Art = ({ name }) => html`<svg class="art" viewBox="-4 -10 108 94" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ART[name] }} />`;
-function Poster({ path }) {
-  const [bad, setBad] = useState(false);
-  return bad ? null : html`<img class="cover" src=${posterUrl(path)} alt="" loading="lazy" width="342" height="513" onError=${() => setBad(true)} />`;
+function Poster({ path, person }) {
+  const [bad, setBad] = useState('');
+  return bad === path ? null : html`<img class="cover" src=${posterUrl(path, person ? 'h632' : 'w342')} alt="" loading="lazy" width="342" height="513" onError=${() => setBad(path)} />`;
 }
-// Çizimli kartta ad kartın içinde, gerçek afişte altında durur. Afiş açılmazsa yerinde çizim kalır.
-export function FilmCard({ film, children }) {
+// Çizimli kartta ad kartın içinde, gerçek afişte altında durur (under: çizimde de altında). Afiş açılmazsa yerinde çizim kalır.
+export function FilmCard({ film, under, children }) {
   const text = html`<b class=${isLong(film.title) ? 'long' : ''}>${film.title}</b><small>${children || film.year || 'Film'}</small>`;
-  return film.poster
-    ? html`<span class="filmcard"><span class=${`poster t${film.theme}`}><${Art} name=${film.art} /><${Poster} path=${film.poster} /></span><span class="cap">${text}</span></span>`
+  return film.poster || under
+    ? html`<span class="filmcard"><span class=${`poster t${film.theme}`}><${Art} name=${film.art} />${film.poster && html`<${Poster} path=${film.poster} person=${film.kind === 'kisi'} />`}</span><span class="cap">${text}</span></span>`
     : html`<span class=${`poster t${film.theme}`}><${Art} name=${film.art} />${text}</span>`;
 }

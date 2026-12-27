@@ -1,7 +1,7 @@
 // Filmpresso kuralları. Burada ekran ya da veri kaydı yok, yalnızca mantık var; bu yüzden test edilmesi kolay.
 
 export const MIN_AGE = 18;
-export const MAX_SEATS = 4;
+export const SEATS = [2, 3, 4, 5, 6]; // kuran kişi dahil
 export const TREAT = { host: 'Benden', guest: 'Senden', own: 'Herkes kendi' };
 export const ITEMS = [
   { id: 'ticket', one: 'Bilet', many: 'Biletler', object: 'bileti' },
@@ -164,7 +164,7 @@ export function checkMeetup(input, now = Date.now()) {
   if (!input.venue?.trim()) return 'Sinemayı seç.';
   if (!(input.at > now + H)) return 'En az bir saat sonrası için bir saat seç.';
   if (input.at > now + 30 * DAY) return 'En fazla 30 gün sonrası için buluşma kurabilirsin.';
-  if (![2, 3, 4].includes(input.seats)) return 'Kişi sayısı 2 ile 4 arasında olmalı.';
+  if (!SEATS.includes(input.seats)) return `Kişi sayısı ${SEATS[0]} ile ${SEATS.at(-1)} arasında olmalı.`;
   if (ITEMS.some((i) => !TREAT[input[i.id]])) return 'Kimin ne ısmarladığını seç.';
   if ((input.note || '').length > 140) return 'Notun en fazla 140 harf olabilir.';
   return null;
@@ -175,15 +175,32 @@ export function checkProfile({ name, district, bio = '' }) {
   if (bio.length > 200) return 'Tanıtım yazın en fazla 200 harf olabilir.';
   return null;
 }
+/* ---- film sonrası değerlendirme ---- */
+// Kısa adlar veritabanında saklanır; hepsi olumludur, profilde sayı olarak görünür.
+export const REVIEW_TAGS = { sohbet: 'Sohbeti güzel', dakik: 'Zamanında gelir', bilgi: 'Filmden anlar', nazik: 'Nazik' };
+export const NOTE_MAX = 140;
+// Film bittikten sonra 14 gün içinde, en az iki kişinin olduğu buluşmalar değerlendirilir.
+export const canReview = (m, meId, now = Date.now()) => !m.cancelled && !m.reviewed && m.members.includes(meId) && m.members.length > 1 && isPast(m, now) && m.at > now - 14 * DAY;
+export const ratedFilm = (films, film) => films.find((f) => filmKey(f) === filmKey(film) || titleKey(f.title) === titleKey(film.title));
+// Yıldız ve yorumu listedeki filme yazar; film listede yoksa önce ekler.
+export function rateFilm(films, film, { stars = 0, note = '' }) {
+  const list = ratedFilm(films, film) ? films : addFilm(films, film);
+  const text = note.trim().slice(0, NOTE_MAX);
+  const target = ratedFilm(list, film);
+  return list.map((f) => { if (f !== target) return f; const { note: _, ...rest } = f; return { ...rest, stars, ...(text && { note: text }) }; });
+}
 // Afişli kaynaktan gelen filmin numarası vardır; elle eklenen film adıyla tanınır.
 export const filmKey = (f) => (f.id ? `film-${f.id}` : titleKey(f.title));
 export function addFilm(films, film) {
   const f = typeof film === 'string' ? { title: film } : film;
   const title = (f.title || '').trim().replace(/\s+/g, ' ').slice(0, 90);
   if (!titleKey(title) || films.length >= 200 || films.some((x) => filmKey(x) === filmKey({ ...f, title }))) return films;
-  const { id, year, poster, kind } = f;
+  const { id, year = '', poster = '', kind = 'own' } = f;
   return [...films, { title, stars: 0, ...(id && { id, year, poster, kind }) }];
 }
+// Aynı film mi? Numarası varsa numarasına, yoksa adına bakılır. İlanda film adı en fazla 60 harftir.
+export const shortTitle = (f) => f.title.slice(0, 60);
+export const isAbout = (m, f) => (m.filmId && f.id ? m.filmId === f.id : titleKey(m.film) === titleKey(shortTitle(f)));
 export function commonFilms(a = [], b = []) {
   const keys = new Set(b.flatMap((f) => [filmKey(f), titleKey(f.title)]));
   return a.filter((f) => keys.has(filmKey(f)) || keys.has(titleKey(f.title))).map((f) => f.title);

@@ -1,15 +1,23 @@
 // Profiller, kimlik doğrulama, topluluk kuralları
 import { html, useEffect, useState } from '../lib.js';
 import { CONTACT } from '../config.js';
+import { PRIVACY } from '../privacy.js';
 import { back, go } from '../nav.js';
-import { api, DEMO, draft, get, person, setDraft, someone, standingOf, visibleMeetups } from '../store.js';
-import { commonFilms, dayMonth, DISTRICTS, time } from '../rules.js';
+import { api, DEMO, draft, get, GOOGLE, person, setDraft, someone, standingOf, visibleMeetups } from '../store.js';
+import { commonFavs } from '../favs.js';
+import { commonFilms, dayMonth, DISTRICTS, formatPhone, isPhone, time } from '../rules.js';
 import { attempt, Confirm, Face, HabitPicker, Icon, notify, PhotoPicker, Problem, ReportSheet, Top, Verified } from '../ui.js';
-import { Films, FilmShelf } from '../shelf.js';
+import { FilmNotes, Films, FilmShelf } from '../shelf.js';
+import { Favs } from './favs.js';
+import { FriendButton, Friends, Stats } from './friends.js';
 import { join } from './home.js';
 
 const About = ({ who, mine }) => html`
   ${who.bio && html`<p>${who.bio}</p>`}
+  <${Stats} who=${who} />
+  ${mine && html`<${Friends} />`}
+  <${Favs} who=${who} mine=${mine} />
+  ${who.films && html`<${FilmNotes} films=${who.films} mine=${mine} />`}
   <section class="stack tight"><div class="row between"><h2>${mine ? 'İzlediğim filmler' : 'İzlediği filmler'}</h2>${mine && html`<button class="link" onClick=${() => go('films')}>Film ekle</button>`}</div>
     ${!who.films ? html`<p class="mute">Yükleniyor</p>` : who.films.length ? html`<${Films} films=${who.films} mine=${mine} />` : html`<p class="mute">${mine ? 'Ortak filmler sohbeti kolaylaştırır.' : 'Henüz film eklememiş.'}</p>`}</section>
   ${who.habits?.length > 0 && html`<section class="stack tight"><h2>Genelde</h2><ul class="tags">${who.habits.map((h) => html`<li class="chip" key=${h}>${h}</li>`)}</ul></section>`}`;
@@ -22,11 +30,13 @@ export function Person({ id }) {
   useEffect(() => { api.loadPerson(id).catch(() => {}); }, [id]); // listede yalnızca adı var; gerisi profil açılınca gelir
   if (!p) return html`<div class="screen"><${Top} /><div class="card empty"><h1 tabindex="-1">Bu profil bulunamadı</h1></div></div>`;
   const isBlocked = blocked.includes(id);
-  const common = commonFilms(me.films, p.films);
+  const common = commonFilms(me.films, p.films), favs = commonFavs(me.favs, p.favs);
   const m = visibleMeetups().find((x) => x.host === id && ['open', 'unverified'].includes(standingOf(x)));
   return html`<div class="screen">
     <${Top}>${isBlocked ? html`<button class="link" onClick=${() => attempt(() => api.unblock(id))}>Engeli kaldır</button>` : html`<button class="link red" onClick=${() => setReport(true)}>Engelle veya şikâyet et</button>`}<//>
     <div class="row" style="gap:16px"><${Face} who=${p} size="big" /><div class="stack tight" style="align-items:flex-start"><h1 tabindex="-1">${p.name}, ${p.age}</h1><p class="mute">${p.district}, Antalya</p><${Verified} who=${p} /></div></div>
+    ${!isBlocked && html`<${FriendButton} id=${id} />`}
+    ${favs.length > 0 && html`<p class="card"><b>İkinizin de favorisi:</b> ${favs.join(', ')}</p>`}
     ${common.length > 0 && html`<p class="card"><b>Ortak filmleriniz:</b> ${common.join(', ')}</p>`}
     <${About} who=${p} />
     ${m && html`<div class="card stack push"><div class="row between"><div><h2 class="film">${m.film}</h2><p class="mute small">${m.venue}</p></div><p class="strong" style="text-align:right">${dayMonth(m.at)}<br />${time(m.at)}</p></div>
@@ -40,12 +50,14 @@ export function Profile() {
   const { me, blocked } = get();
   const [open, setOpen] = useState('');
   return html`<div class="screen">
-    <div class="row first" style="gap:16px"><${Face} who=${me} size="big" /><div class="stack tight" style="align-items:flex-start"><h1 tabindex="-1">${me.name}, ${me.age}</h1><p class="mute">${me.district}, Antalya</p><${Verified} who=${me} /></div></div>
+    <div class="row first" style="gap:16px"><button class="photo" aria-label=${me.photo ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle'} onClick=${() => go('edit')}><${Face} who=${me} size="big" /><span class="cam" aria-hidden="true"><${Icon} name="camera" size="20" /></span></button>
+      <div class="stack tight" style="align-items:flex-start"><h1 tabindex="-1">${me.name}, ${me.age}</h1><p class="mute">${me.district}, Antalya</p><${Verified} who=${me} />${me.photoStatus?.waiting && html`<span class="tag plain">Fotoğrafın onay bekliyor</span>`}</div></div>
     <div class="row tight"><button class="btn calm slim" onClick=${() => go('edit')}>Profili düzenle</button>${!me.verified && html`<button class="btn dark slim" onClick=${() => go('verify')}>Kimliğini doğrula</button>`}</div>
     <${About} who=${me} mine />
     ${blocked.length > 0 && html`<section class="stack tight"><h2>Engellediklerin</h2>${blocked.map((b) => html`<div class="card row between" key=${b}><b>${someone(b).name}</b><button class="link" onClick=${() => attempt(() => api.unblock(b))}>Engeli kaldır</button></div>`)}</section>`}
     <ul class="stack tight">
-      ${me.admin && html`<li><button class="item" onClick=${() => go('admin')}><${Icon} name="check" /><b class="grow">Yönetim</b><${Icon} name="next" /></button></li>`}
+      ${me.admin && html`<li><button class="item" onClick=${() => go('admin')}><${Icon} name="check" /><b class="grow">Yönetim</b>${me.todo > 0 && html`<span class="badge">${me.todo}<span class="sr"> bekleyen iş</span></span>`}<${Icon} name="next" /></button></li>`}
+      ${GOOGLE && !me.google && html`<li><button class="item" onClick=${() => attempt(() => api.linkGoogle())}><${Icon} name="person" /><span class="grow"><b>Google hesabını bağla</b><br /><span class="mute small">Sonra SMS kodu olmadan girersin</span></span><${Icon} name="next" /></button></li>`}
       <li><button class="item" onClick=${() => go('rules')}><${Icon} name="shield" /><b class="grow">Topluluk kuralları</b><${Icon} name="next" /></button></li>
       ${!DEMO && html`<li><button class="item" onClick=${() => go('privacy')}><${Icon} name="person" /><b class="grow">Gizlilik</b><${Icon} name="next" /></button></li>`}
       <li><a class="item" href=${`mailto:${CONTACT}`}><${Icon} name="mail" /><span class="grow"><b>Bize yaz</b><br /><span class="mute small">${CONTACT}</span></span><${Icon} name="next" /></a></li>
@@ -60,13 +72,20 @@ export function Profile() {
 
 export function Edit() {
   const { me } = get();
-  const d = draft('edit', { name: me.name, district: me.district, bio: me.bio, habits: me.habits, photo: me.photo });
+  const d = draft('edit', { name: me.name, district: me.district, bio: me.bio, habits: me.habits });
+  const newPhoto = 'photo' in d; // null: kaldırılacak
   const up = (patch) => setDraft('edit', patch);
   const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
   const nameFixed = !DEMO && me.verified; // veritabanı da aynı kuralı uygular
   const save = async () => {
     const { name, district, bio, habits, photo } = d;
-    try { await api.updateMe({ name, district, bio, habits, photo }); back(); notify({ text: 'Profilin kaydedildi.' }); } catch (e) { setProblem(e.message); }
+    setBusy(true);
+    try {
+      await api.updateMe({ name, district, bio, habits, ...(newPhoto && { photo }) });
+      back();
+      notify({ text: photo && get().me.photoStatus?.waiting ? 'Profilin kaydedildi. Fotoğrafın onaylanınca herkes görecek.' : 'Profilin kaydedildi.' });
+    } catch (e) { setProblem(e.message); setBusy(false); }
   };
   return html`<div class="screen">
     <${Top} label="Vazgeç" onBack=${() => { setDraft('edit', undefined); back(); }} />
@@ -77,7 +96,7 @@ export function Edit() {
     <div class="field"><label for="district">İlçen</label><select id="district" value=${d.district} onChange=${(e) => up({ district: e.target.value })}>${DISTRICTS.map((x) => html`<option key=${x} value=${x}>${x}</option>`)}</select></div>
     <div class="field"><label for="bio">Kendinden bahset</label><textarea id="bio" maxlength="200" value=${d.bio} onInput=${(e) => up({ bio: e.target.value })}></textarea></div>
     <section class="stack tight"><h2>Genelde</h2><${HabitPicker} habits=${d.habits} onChange=${(habits) => up({ habits })} /></section>
-    <div class="push stack tight">${problem && html`<${Problem} text=${problem} />`}<button class="btn dark" onClick=${save}>Kaydet</button></div>
+    <div class="push stack tight">${problem && html`<${Problem} text=${problem} />`}<button class="btn dark" disabled=${busy} onClick=${save}>${busy ? 'Kaydediliyor' : 'Kaydet'}</button></div>
   </div>`;
 }
 
@@ -100,9 +119,10 @@ const IdCard = () => html`<div class="idcard"><svg role="img" aria-label="Kimlik
 // Gerçek sunucuda, doğrulama hizmeti seçilene kadar kimlikleri Filmpresso ekibi görerek onaylar.
 function VerifyByTeam({ next }) {
   const { me } = get();
+  const [phone, setPhone] = useState('');
   const [problem, setProblem] = useState('');
   useEffect(() => { if (me.verified) { if (next) go(...next, { replace: true }); else back(); } }, [me.verified]); // onay gelince kaldığın yere dön
-  const ask = async () => { try { await api.askVerification(); setProblem(''); } catch (e) { setProblem(e.message); } };
+  const ask = async () => { try { await api.askVerification(me.google ? phone : ''); setProblem(''); } catch (e) { setProblem(e.message); } }; // Google ile girenin numarasını bilmiyoruz
   return html`<div class="screen">
     <${Top} label="Şimdi değil" />
     <${IdCard} />
@@ -112,8 +132,9 @@ function VerifyByTeam({ next }) {
       <li><${Icon} name="person" /><span>Kimliğini gösterirsin. 18 yaşını doldurduğuna bakılır.</span></li>
       <li><${Icon} name="shield" /><span>Profilinde “Kimliği doğrulandı” yazar.</span></li></ul>
     <p class="hint">Kimliğinin fotoğrafını ya da numarasını istemeyiz ve saklamayız. Bunları isteyen biri olursa bize yaz: <a href=${`mailto:${CONTACT}`}>${CONTACT}</a></p>
+    ${me.google && !me.asked && html`<div class="field"><label for="contact">Sana ulaşacağımız cep telefonu</label><input id="contact" type="tel" inputmode="tel" autocomplete="tel" placeholder="05__ ___ __ __" value=${formatPhone(phone)} onInput=${(e) => setPhone(formatPhone(e.target.value))} /><p class="hint">Yalnızca Filmpresso ekibi görür, doğrulama bitince silinir.</p></div>`}
     <div class="push stack tight">${problem && html`<${Problem} text=${problem} />`}
-      ${me.asked ? html`<p class="card strong" role="status">İsteğin bize ulaştı. Onaylanınca burada haber vereceğiz.</p><button class="btn calm" onClick=${() => go('home')}>Buluşmalara bak</button>` : html`<button class="btn" onClick=${ask}>Doğrulama iste</button>`}</div>
+      ${me.asked ? html`<p class="card strong" role="status">İsteğin bize ulaştı. Onaylanınca burada haber vereceğiz.</p><button class="btn calm" onClick=${() => go('home')}>Buluşmalara bak</button>` : html`<button class="btn" disabled=${me.google && !isPhone(phone)} onClick=${ask}>Doğrulama iste</button>`}</div>
   </div>`;
 }
 
@@ -150,16 +171,7 @@ export const Rules = () => html`<div class="screen">
   <p class="hint">Bir sorun yaşarsan bize yaz: <a href=${`mailto:${CONTACT}`}>${CONTACT}</a></p>
 </div>`;
 
-/* ---- gizlilik: hangi bilgi, kim görür, nerede durur ---- */
-const PRIVACY = [
-  ['Hangi bilgilerini tutuyoruz?', 'Telefon numaran, doğum tarihin, adın, ilçen, tanıtım yazın, izlediğin filmler, buluşmaların, mesajların, engellediklerin ve şikâyetlerin.'],
-  ['Diğer üyeler ne görür?', 'Adını, yaşını, ilçeni ve profilinde yazdıklarını. Telefon numaranı ve doğum tarihini göremezler.'],
-  ['Mesajlarını kim okur?', 'Yalnızca aynı buluşmaya katılanlar. Bir şikâyet gelirse Filmpresso ekibi şikâyet eden ile edilen arasındaki son mesajlara bakar. Şikâyet kapanınca bu mesajlar silinir.'],
-  ['Kimlik doğrulama', 'Kimliğinin fotoğrafını ve numarasını saklamayız. Yalnızca doğum tarihin ve doğrulandığı bilgisi kalır. Doğrulama istersen ekibimiz sana ulaşabilmek için telefon numaranı görür.'],
-  ['Bilgilerin nerede durur?', 'Supabase adlı hizmetin Almanya’daki sunucularında. Film afişleri TMDB adlı siteden yüklenir.'],
-  ['Hesabını silersen', 'Profilin, buluşmaların ve mesajların hemen silinir. Hakkında açık bir şikâyet varsa inceleme bitene kadar saklanır.'],
-  ['Reklam ve satış', 'Reklam yok. Bilgilerini kimseye satmayız.']
-];
+/* ---- gizlilik ---- */
 export const Privacy = () => html`<div class="screen">
   <${Top} />
   <h1 tabindex="-1">Gizlilik</h1>

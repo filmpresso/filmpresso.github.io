@@ -1,30 +1,28 @@
 // Buluşma kur
-import { html, useEffect, useMemo, useState } from '../lib.js';
+import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { go } from '../nav.js';
 import { api, draft, get, setDraft } from '../store.js';
-import { atTime, checkMeetup, clockParts, DAY, dayNumber, dayShort, dayStart, formatClock, ITEMS, month, nearDay, time, TREAT, treatSentence } from '../rules.js';
-import { NOW, VENUES } from '../cinemas.js';
+import { atTime, checkMeetup, clockParts, DAY, dayNumber, dayShort, dayStart, formatClock, ITEMS, month, nearDay, SEATS, shortTitle, time, TREAT, treatSentence } from '../rules.js';
+import { VENUES } from '../cinemas.js';
 import { FilmCard, filmInfo } from '../films.js';
-import { live, nowPlaying } from '../tmdb.js';
-import { Credit, FilmFacts, SessionLink } from '../shelf.js';
+import { Credit, FilmFacts, SessionLink, useNow } from '../shelf.js';
 import { Choice, Icon, notify, Problem, Top } from '../ui.js';
 
 const OTHER = 'other';
 const EMPTY = { film: '', filmId: null, poster: '', otherFilm: false, venue: VENUES[0].name, otherVenue: '', day: null, clock: '', ticket: 'own', popcorn: 'own', coffee: 'own', seats: 2, note: '' };
 const up = (patch) => setDraft('create', patch);
-const short = (f) => f.title.slice(0, 60); // ilanda en fazla 60 harf
-
-// Vizyondakiler: afiş kaynağı açıksa günceli oradan gelir, değilse elimizdeki liste görünür.
-function useNow() {
-  const [list, setList] = useState(NOW);
-  useEffect(() => { if (live) nowPlaying().then((r) => { if (r.length) setList(r.slice(0, 15).map(filmInfo)); }, () => {}); }, []);
-  return list;
-}
 
 export function Create() {
   const d = draft('create', EMPTY);
   const [problem, setProblem] = useState('');
-  const now = useNow();
+  const playing = useNow();
+  // Seçtiğin film vizyon listesinden kalkmış olsa da şeritte dursun.
+  const now = useMemo(() => {
+    const list = playing || [];
+    return d.film && !d.otherFilm && !list.some((f) => shortTitle(f) === d.film) ? [filmInfo({ title: d.film, id: d.filmId || undefined, poster: d.poster }), ...list] : list;
+  }, [playing]);
+  const reel = useRef();
+  useEffect(() => { reel.current?.querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [now]); // film seçili geldiyse şeritte görünsün
   // Gece geç saatte bugüne buluşma kurulamaz; liste yarından başlar.
   const days = useMemo(() => Array.from({ length: 21 }, (_, i) => dayStart(Date.now() + 2 * 3600e3) + i * DAY), []);
   const day = days.includes(d.day) ? d.day : null;
@@ -32,8 +30,8 @@ export function Create() {
   const at = day && clock ? atTime(day, ...clock) : null;
   const venue = d.venue === OTHER ? d.otherVenue.trim() : d.venue;
   const input = { film: d.film, filmId: d.filmId, poster: d.poster, venue, at, seats: d.seats, ticket: d.ticket, popcorn: d.popcorn, coffee: d.coffee, note: d.note };
-  const picked = d.otherFilm ? null : now.find((f) => short(f) === d.film);
-  const pickFilm = (key) => { const f = now.find((x) => x.key === key); up(f ? { otherFilm: false, film: short(f), filmId: f.id || null, poster: f.poster || '' } : { otherFilm: true, film: '', filmId: null, poster: '' }); };
+  const picked = d.otherFilm ? null : now.find((f) => shortTitle(f) === d.film);
+  const pickFilm = (key) => { const f = now.find((x) => x.key === key); up(f ? { otherFilm: false, film: shortTitle(f), filmId: f.id || null, poster: f.poster || '' } : { otherFilm: true, film: '', filmId: null, poster: '' }); };
 
   const publish = async (e) => {
     e.preventDefault();
@@ -52,7 +50,7 @@ export function Create() {
   return html`<form class="screen" onSubmit=${publish} novalidate>
     <${Top} label="Vazgeç" />
     <h1 tabindex="-1">Buluşma kur</h1>
-    <div class="field"><span class="label">Hangi film?</span>
+    <div class="field" ref=${reel}><span class="label">Hangi film?</span>
       <${Choice} label="Vizyondaki filmler" className="reel" value=${d.otherFilm ? OTHER : picked?.key} onPick=${pickFilm} options=${[
         ...now.map((f) => ({ value: f.key, className: 'pick', aria: f.full || f.title, label: html`<${FilmCard} film=${f}>Vizyonda<//>` })),
         { value: OTHER, className: 'pick add', label: html`<${Icon} name="plus" size="26" weight="2.6" /><b>Başka film</b>` }]} />
@@ -71,7 +69,7 @@ export function Create() {
     <section class="stack tight"><h2>Kim ne ısmarlıyor?</h2>
       ${ITEMS.map((i) => html`<div class="card stack tight" key=${i.id}><p class="row tight strong"><${Icon} name=${i.id} />${i.one}</p>
         <${Choice} label=${i.one} className="seg" value=${d[i.id]} onPick=${(v) => up({ [i.id]: v })} options=${Object.entries(TREAT).map(([value, label]) => ({ value, label, className: value }))} /></div>`)}</section>
-    <div class="row between"><h2>Kaç kişi?</h2><${Choice} label="Sen dahil kaç kişi" className="count" value=${d.seats} onPick=${(v) => up({ seats: v })} options=${[2, 3, 4].map((n) => ({ value: n, label: n, aria: `${n} kişi` }))} /></div>
+    <section class="stack tight"><h2>Sen dahil kaç kişi?</h2><${Choice} label="Sen dahil kaç kişi" className="count" value=${d.seats} onPick=${(v) => up({ seats: v })} options=${SEATS.map((n) => ({ value: n, label: n, aria: `${n} kişi` }))} /></section>
     <div class="field"><label for="note">Eklemek istediğin</label><textarea id="note" maxlength="140" value=${d.note} placeholder="Altyazılı mı, dublaj mı? Filmden sonra ne yapalım? İsteğe bağlı." onInput=${(e) => up({ note: e.target.value })}></textarea></div>
     <div class="push stack">
       <p aria-live="polite"><b>İlanda görünecek:</b> ${treatSentence(d)}</p>
