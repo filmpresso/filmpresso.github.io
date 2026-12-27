@@ -1,0 +1,7 @@
+Starting: Intent { cmp=com.filmpresso.app/.LauncherActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.filmpresso.app/.LauncherActivity
+TotalTime: 1192
+WaitTime: 1265
+Complete

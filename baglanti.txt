@@ -1,0 +1,5 @@
+  com.filmpresso.app:
+    ID: 3f083ec7-7075-4bd4-9abe-53dd51666e82
+    Signatures: [40:CC:13:06:1D:F4:D5:D9:F8:9D:7D:01:E8:D0:D7:E2:5B:17:86:8D:EC:CD:A6:6A:34:D6:30:B5:EB:82:F5:86]
+    Domain verification state:
+      filmpresso.github.io: verified

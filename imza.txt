@@ -1,0 +1,18 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+V2 Signer: certificate DN: CN=Filmpresso, L=Antalya, C=TR
+V2 Signer: certificate SHA-256 digest: 40cc13061df4d5d9f89d7d01e8d0d7e25b17868deccda66a34d630b5eb82f586
+V2 Signer: certificate SHA-1 digest: dd5185696c7a9d64da6a47200321ec00794f3328
+V2 Signer: certificate MD5 digest: e7ed265b913c0f827482907283a3abc3
+V2 Signer: key algorithm: RSA
+V2 Signer: key size (bits): 2048
+V2 Signer: public key SHA-256 digest: 5a382aec1053bf115dbc15777293f3f8f5e782b843a24fb86caee429b80534d1
+V2 Signer: public key SHA-1 digest: 0993ffc5b873412cd212cc7d3f31771c5cb12b37
+V2 Signer: public key MD5 digest: 90354287a844e137bfeab8db6e56a1ed
