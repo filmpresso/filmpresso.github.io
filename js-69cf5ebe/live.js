@@ -300,6 +300,12 @@ export function begin(say) {
   return () => { clearInterval(tick); document.removeEventListener('visibilitychange', wake); removeEventListener('online', wake); };
 }
 
+async function leave() {
+  await quietly(db.auth.signOut({ scope: 'local' }));
+  keep('localStorage', SESSION, null); // bağlantı yokken de bu cihazdan çıkılsın
+  forget();
+}
+
 /* ---- yapılabilecek işler ---- */
 let confirmed = ''; // SMS koduyla onaylanan numara
 const intl = (phone) => `+90${phoneDigits(phone)}`;
@@ -333,16 +339,19 @@ const actions = {
   },
   async signOut() {
     await quietly(saveLists());
-    await quietly(db.auth.signOut({ scope: 'local' }));
-    keep('localStorage', SESSION, null); // bağlantı yokken de bu cihazdan çıkılsın
-    forget();
+    await leave();
+  },
+  // Google ile girip kaydı bitirmeden vazgeçen kişinin yarım hesabı da silinir. Kaydını başka cihazda bitirdiyse içeri girer.
+  async giveUp() {
+    await refresh(true);
+    if (get().me) { set({ drafts: {} }); return listen(); }
+    await rpc('delete_account');
+    await leave();
   },
   async removeAccount() {
     await tidy([]); // önce fotoğraflar; silinemezse hesap durur ve hata görünür
     await rpc('delete_account');
-    await quietly(db.auth.signOut({ scope: 'local' }));
-    keep('localStorage', SESSION, null);
-    forget();
+    await leave();
   },
   async updateMe(patch) {
     const next = { ...get().me, ...patch };

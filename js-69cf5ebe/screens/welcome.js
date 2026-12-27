@@ -4,7 +4,7 @@ import { html, useEffect, useState } from '../lib.js';
 import { go } from '../nav.js';
 import { api, DEMO, DEMO_CODE, draft, GOOGLE, setDraft } from '../store.js';
 import { ageOn, birthIso, checkProfile, DISTRICTS, formatBirth, formatPhone, isAdult, isPhone } from '../rules.js';
-import { HabitPicker, notify, PhotoPicker, Problem, Top } from '../ui.js';
+import { attempt, HabitPicker, notify, PhotoPicker, Problem, Top } from '../ui.js';
 import { FilmShelf } from '../shelf.js';
 
 const EMPTY = { step: 'phone', member: false, phone: '', birth: '', name: '', district: '', bio: '', photo: null, films: [], habits: [] };
@@ -138,7 +138,7 @@ function You({ d }) {
     if (!p) up({ step: 'films' });
   };
   return html`<form class="screen" onSubmit=${next}>
-    <${Top} label=${d.google ? 'Çıkış' : 'Geri'} onBack=${() => (d.google ? api.signOut() : up({ step: 'phone' }))} />
+    <${Top} label=${d.google ? 'Vazgeç' : 'Geri'} onBack=${() => (d.google ? attempt(() => api.giveUp()) : up({ step: 'phone' }))} />
     <div class="stack tight"><h1 tabindex="-1">Seni tanıyalım</h1><p>Profilinde adın, yaşın ve ilçen görünür. ${d.google ? 'E-posta adresin' : 'Telefonun'} ve doğum tarihin görünmez.</p></div>
     <${PhotoPicker} who=${d} onChange=${(photo) => up({ photo })} />
     <div class="field"><label for="name">Adın</label><input id="name" value=${d.name} maxlength="30" autocomplete="given-name" placeholder="Yalnızca adın yeterli" onInput=${(e) => up({ name: e.target.value })} /></div>
