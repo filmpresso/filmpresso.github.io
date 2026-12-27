@@ -6,22 +6,10 @@ import { api, DEMO, DEMO_CODE, draft, GOOGLE, setDraft } from '../store.js';
 import { ageOn, birthIso, checkProfile, DISTRICTS, formatBirth, formatPhone, isAdult, isPhone } from '../rules.js';
 import { attempt, HabitPicker, notify, PhotoPicker, Problem, Top } from '../ui.js';
 import { FilmShelf } from '../shelf.js';
+import { Hero } from './hero.js';
 
 const EMPTY = { step: 'phone', member: false, phone: '', birth: '', name: '', district: '', bio: '', photo: null, films: [], habits: [] };
 const up = (patch) => setDraft('signup', patch);
-
-const holes = [[172, 112], [225.3, 150.7], [204.9, 213.3], [139.1, 213.3], [118.7, 150.7]];
-const row = (from, to, step) => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => from + i * step);
-const perforation = [...row(274, 760, 20).map((x) => [x, 215]), ...row(234, 760, 20).map((x) => [x, 250])];
-// Film şeridi tuvalin dışına taşar; böylece her ekran genişliğinde sağ kenara ulaşır.
-const Cup = () => html`<svg role="img" aria-label="Üstten bakılan bir kahve fincanı; içindeki kahve aynı zamanda bir film makarası" viewBox="0 14 344 308" overflow="visible">
-  <circle cx="172" cy="168" r="150" fill="#FFD11A" />
-  <rect x="252" y="149" width="100" height="38" rx="19" fill="#fff" transform="rotate(-40 172 168)" />
-  <circle cx="172" cy="168" r="112" fill="#fff" /><circle cx="172" cy="168" r="101" fill="#FFB300" />
-  <rect x="172" y="210" width="600" height="52" fill="#0E3B30" /><circle cx="172" cy="168" r="94" fill="#0E3B30" />
-  <g fill="#FFD11A">${holes.map(([x, y]) => html`<circle cx=${x} cy=${y} r="19" />`)}<circle cx="172" cy="168" r="9" />${perforation.map(([x, y]) => html`<rect x=${x} y=${y} width="9" height="7" rx="2" />`)}</g>
-  <g fill="#fff">${row(270, 760, 40).map((x) => html`<rect x=${x} y="227" width="32" height="18" rx="3" />`)}</g>
-</svg>`;
 
 function readBirth(text) {
   const iso = birthIso(text);
@@ -76,12 +64,7 @@ function Phone({ d }) {
   };
   const google = GOOGLE && !d.byPhone;
   return html`<div class="welcome">
-    <div class="hero">
-      <p class="strong">Antalya</p>
-      <div class="art"><${Cup} /></div>
-      <div><h1 tabindex="-1">Film<span>presso</span></h1><p class="lead">Önce film, sonra kahve.</p>
-        <p style="margin-top:8px">Hemen kaydol, buluşmalara göz at.</p></div>
-    </div>
+    <${Hero} />
     ${google ? html`<${INSIDE ? OpenInBrowser : Google} />` : html`<form class="panel" onSubmit=${submit}>
       <div class="field"><label for="phone">Telefon numaran</label>
         <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="05__ ___ __ __" value=${formatPhone(d.phone)} onInput=${(e) => up({ phone: formatPhone(e.target.value) })} /></div>

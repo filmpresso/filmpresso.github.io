@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.filmpresso.app",
+      "sha256_cert_fingerprints": ["40:CC:13:06:1D:F4:D5:D9:F8:9D:7D:01:E8:D0:D7:E2:5B:17:86:8D:EC:CD:A6:6A:34:D6:30:B5:EB:82:F5:86"]
+    }
+  }
+]
