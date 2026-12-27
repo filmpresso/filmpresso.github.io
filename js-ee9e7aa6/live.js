@@ -149,6 +149,7 @@ async function load(full) {
   if (changed) await load(true);
 }
 let linked = false; // bu hesap Google'a bağlı mı?
+const hasGoogle = (user) => Boolean(user?.app_metadata?.providers?.includes('google'));
 let running = null, queued = null, wantFull = false;
 // Bir güncelleme sürerken yenisi istenirse sıraya girer; bekleyen kişi en güncel durumu görür.
 function refresh(full = false) {
@@ -240,7 +241,7 @@ async function fromGoogle() {
 let saveTimer;
 function forget() {
   unlisten();
-  uid = null; last = 0; dirty.clear(); confirmed = '';
+  uid = null; last = 0; dirty.clear(); confirmed = ''; linked = false;
   clearTimeout(saveTimer);
   set({ ...empty(), down: false });
 }
@@ -257,7 +258,7 @@ export async function prepare() {
   }
   const user = data.session?.user;
   uid = user?.id || kept?.me?.uid || null;
-  linked = Boolean(user?.app_metadata?.providers?.includes('google'));
+  linked = hasGoogle(user);
   if (kept?.v === 1 && kept.me?.uid === uid) {
     set({ ...empty(), ...kept });
     last = Math.max(0, ...kept.messages.map((x) => x.id));
@@ -300,6 +301,12 @@ export function begin(say) {
   return () => { clearInterval(tick); document.removeEventListener('visibilitychange', wake); removeEventListener('online', wake); };
 }
 
+async function leave() {
+  await quietly(db.auth.signOut({ scope: 'local' }));
+  keep('localStorage', SESSION, null); // bağlantı yokken de bu cihazdan çıkılsın
+  forget();
+}
+
 /* ---- yapılabilecek işler ---- */
 let confirmed = ''; // SMS koduyla onaylanan numara
 const intl = (phone) => `+90${phoneDigits(phone)}`;
@@ -313,6 +320,7 @@ const actions = {
     if (confirmed !== intl(phone)) { // kod bir kez kullanılır; sonraki adımda bağlantı koparsa yeniden sorulmaz
       const { user } = check(await db.auth.verifyOtp({ phone: intl(phone), token: code, type: 'sms' }));
       uid = user.id;
+      linked = hasGoogle(user);
       confirmed = intl(phone);
     }
     await refresh(true);
@@ -333,16 +341,19 @@ const actions = {
   },
   async signOut() {
     await quietly(saveLists());
-    await quietly(db.auth.signOut({ scope: 'local' }));
-    keep('localStorage', SESSION, null); // bağlantı yokken de bu cihazdan çıkılsın
-    forget();
+    await leave();
+  },
+  // Google ile girip kaydı bitirmeden vazgeçen kişinin yarım hesabı da silinir. Kaydını başka cihazda bitirdiyse içeri girer.
+  async giveUp() {
+    await refresh(true);
+    if (get().me) { set({ drafts: {} }); return listen(); }
+    await rpc('delete_account');
+    await leave();
   },
   async removeAccount() {
     await tidy([]); // önce fotoğraflar; silinemezse hesap durur ve hata görünür
     await rpc('delete_account');
-    await quietly(db.auth.signOut({ scope: 'local' }));
-    keep('localStorage', SESSION, null);
-    forget();
+    await leave();
   },
   async updateMe(patch) {
     const next = { ...get().me, ...patch };
