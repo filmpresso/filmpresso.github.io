@@ -1,0 +1,331 @@
+// Gerçek sunucu (Supabase): giriş telefonla, veriler sunucuda, haberler kişiye özel kanaldan gelir.
+// Kuralların asıl denetimi veritabanındadır; buradaki denetimler yalnızca erken ve anlaşılır uyarı içindir.
+import { SERVER } from './config.js';
+import { createClient } from './vendor/supabase.js';
+import { checkMeetup, checkProfile, isAdult, phoneDigits, STANDING_TEXT } from './rules.js';
+import { empty, get, meetup, messagesOf, myRequest, saveWith, set, setDraft, someone, standingOf, unread } from './state.js';
+
+export const DEMO = false;
+export const DEMO_CODE = null;
+
+const KEY = 'filmpresso.1', SESSION = 'filmpresso.oturum', SIGNUP = 'filmpresso.kayit';
+const db = createClient(SERVER.url, SERVER.key, { auth: { storageKey: SESSION, detectSessionInUrl: false } });
+let uid = null; // giriş yapan kişinin sunucudaki numarası; ekranlarda "me"
+
+/* ---- cihazda saklanan son durum: uygulama hemen açılsın, bağlantı yokken de plan görünsün ---- */
+const stored = (store, key) => { try { return JSON.parse(window[store].getItem(key)); } catch { return null; } };
+const keep = (store, key, value) => { try { if (value) window[store].setItem(key, JSON.stringify(value)); else window[store].removeItem(key); } catch { /* saklanamıyorsa oturum boyunca çalışmaya devam eder */ } };
+saveWith((s) => {
+  const { signup, ...drafts } = s.drafts;
+  keep('localStorage', KEY, s.me && { ...s, drafts, messages: s.messages.filter((x) => !x.pending), down: false });
+  // Kayıt sırasında SMS uygulamasına geçince sayfa yenilenebilir; yazılanlar sekme kapanana kadar durur.
+  keep('sessionStorage', SIGNUP, signup);
+});
+
+/* ---- hata sözleri ---- */
+const OFFLINE = 'Bağlantı kurulamadı. İnternetini kontrol edip yeniden dene.';
+const AUTH = {
+  otp_expired: 'Kod yanlış ya da süresi dolmuş. Bir daha dene.', invalid_credentials: 'Kod yanlış, bir daha dene.',
+  over_sms_send_rate_limit: 'Çok sık kod istedin. Bir dakika sonra yeniden dene.', over_request_rate_limit: 'Çok sık denedin. Biraz sonra yeniden dene.',
+  sms_send_failed: 'SMS gönderilemedi. Numaranı kontrol edip biraz sonra yeniden dene.',
+  phone_provider_disabled: 'Telefonla giriş şu an kapalı.', signup_disabled: 'Yeni kayıt şu an kapalı.', user_banned: 'Bu hesap kapatıldı.'
+};
+const words = (e) => {
+  if (e.code === 'P0001') return e.message; // veritabanı kuralları zaten Türkçe konuşur
+  if (AUTH[e.code]) return AUTH[e.code];
+  if (e.name === 'AuthRetryableFetchError' || /fetch|network|load failed|abort|timed? ?out/i.test(e.message || '')) return OFFLINE;
+  return 'Bir sorun oldu, biraz sonra yeniden dene.';
+};
+const fail = (text) => { throw new Error(text); };
+const check = ({ data, error }) => { if (error) throw Object.assign(new Error(words(error)), { code: error.code }); return data; };
+
+// Yavaş bağlantıda üstte ince bir çizgi görünür. Aynı işe iki kez basılırsa ikincisi yeni istek açmaz.
+let flying = 0;
+async function ask(query) {
+  document.documentElement.toggleAttribute('data-busy', ++flying > 0);
+  try { return check(await (AbortSignal.timeout && query.abortSignal ? query.abortSignal(AbortSignal.timeout(20000)) : query)); }
+  finally { document.documentElement.toggleAttribute('data-busy', --flying > 0); }
+}
+const rpc = (name, args) => ask(db.rpc(name, args));
+const same = new Map();
+const once = (name, run) => (...args) => {
+  const key = name + JSON.stringify(args);
+  if (!same.has(key)) same.set(key, run(...args).finally(() => same.delete(key)));
+  return same.get(key);
+};
+
+/* ---- sunucudan gelen durum → ekranların durumu ---- */
+const COLORS = ['yellow', 'green', 'blue'];
+const own = (id) => (id === uid ? 'me' : id);
+const when = (t) => (t ? Date.parse(t) : 0);
+const color = (id) => COLORS[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % COLORS.length];
+const toMessage = (x) => ({ id: x.id, meetup: x.meetup, from: own(x.from), text: x.text, at: when(x.at) });
+// Yolda olan kendi mesajın, sunucudan aynısı gelince listeden çıkar.
+function merge(list, fresh) {
+  const have = new Set(fresh.map((x) => x.id));
+  const mine = fresh.filter((x) => x.from === 'me');
+  const rest = list.filter((x) => {
+    if (!x.pending) return !have.has(x.id);
+    const i = mine.findIndex((m) => m.meetup === x.meetup && m.text === x.text && !list.some((o) => o.id === m.id));
+    if (i >= 0) mine.splice(i, 1);
+    return i < 0;
+  });
+  return [...rest, ...fresh].sort((a, b) => (a.pending ? 1 : 0) - (b.pending ? 1 : 0) || a.id - b.id);
+}
+
+let last = 0;       // bilinen en son mesaj numarası
+let stamp = 0;      // son güncellemenin zamanı
+let filmsDirty = false;
+async function load(full) {
+  const who = uid;
+  const s = await rpc('my_state', { p_since: full ? 0 : Math.max(0, last - 50) });
+  if (who !== uid) return; // bu arada çıkış yapıldı
+  stamp = Date.now();
+  const before = get();
+  if (!s.me) return set({ me: null, down: false });
+  const inside = new Set(s.meetups.filter((m) => m.members.includes(uid)).map((m) => m.id));
+  const known = new Map(before.people.map((p) => [p.id, p]));
+  // Bir sohbete yeni katıldıysan ya da biri ayrıldıysa mesajlar baştan alınır.
+  const members = new Map(s.meetups.map((m) => [m.id, m.members.map(own)]));
+  const changed = before.me && !full && (
+    [...inside].some((id) => !before.meetups.some((m) => m.id === id && m.members.includes('me')))
+    || before.meetups.some((m) => m.members.includes('me') && members.has(m.id) && m.members.some((p) => !members.get(m.id).includes(p))));
+  const fresh = s.messages.map(toMessage);
+  set({
+    down: false,
+    me: { ...s.me, id: 'me', uid, color: 'yellow', ...(filmsDirty && { films: before.me.films }) },
+    people: s.people.map((p) => ({ ...known.get(p.id), ...p, color: color(p.id) })),
+    meetups: s.meetups.map(({ seen, ...m }) => ({ ...m, host: own(m.host), members: m.members.map(own), at: when(m.at) })),
+    requests: s.requests.map((r) => ({ ...r, from: own(r.from), at: when(r.at) })),
+    messages: merge(full ? before.messages.filter((x) => x.pending) : before.messages.filter((x) => inside.has(x.meetup)), fresh),
+    seen: Object.fromEntries(s.meetups.filter((m) => m.seen).map((m) => [m.id, Math.max(before.seen[m.id] || 0, when(m.seen))])),
+    blocked: s.blocked
+  });
+  last = Math.max(full ? 0 : last, ...fresh.map((x) => x.id));
+  announce(before, get());
+  if (changed) await load(true);
+}
+let running = null, queued = null, wantFull = false;
+// Bir güncelleme sürerken yenisi istenirse sıraya girer; bekleyen kişi en güncel durumu görür.
+function refresh(full = false) {
+  if (!running) return (running = load(full).finally(() => { running = null; }));
+  wantFull ||= full;
+  return (queued ||= running.catch(() => {}).then(() => { queued = null; const f = wantFull; wantFull = false; return refresh(f); }));
+}
+const quietly = (promise) => promise.catch(() => {}); // arka plandaki güncelleme olmazsa bir sonrakini bekle
+
+/* ---- haberler ---- */
+let tell = () => {};
+const hear = (x) => tell({ text: `${someone(x.from).name}: ${x.text}`, action: 'Aç', to: ['chat', { id: x.meetup }] });
+function announce(old, now) {
+  if (!old.me || !now.me) return;
+  const was = new Map(old.requests.map((r) => [r.id, r.status]));
+  for (const r of now.requests) {
+    const m = now.meetups.find((x) => x.id === r.meetup);
+    if (!m) continue;
+    if (r.from !== 'me' && r.status === 'pending' && !was.has(r.id)) tell({ text: `${someone(r.from).name} buluşmana katılmak istiyor.`, action: 'İsteği gör', to: ['requests', { id: m.id }] });
+    if (r.from === 'me' && r.status === 'accepted' && was.get(r.id) === 'pending') tell({ text: `${someone(m.host).name} isteğini kabul etti.`, action: 'Sohbeti aç', to: ['chat', { id: m.id }] });
+  }
+  for (const m of now.meetups) if (m.cancelled && m.host !== 'me' && old.meetups.some((x) => x.id === m.id && !x.cancelled)) tell({ text: `${m.film} buluşması iptal edildi.`, action: 'Gör', to: ['meetup', { id: m.id }] });
+  if (now.me.verified && !old.me.verified) tell({ text: 'Kimliğin doğrulandı, artık buluşabilirsin.' });
+  const ids = new Set(old.messages.map((x) => x.id));
+  const news = now.messages.filter((x) => x.from !== 'me' && !ids.has(x.id) && x.at > (now.seen[x.meetup] || 0));
+  if (news.length) hear(news.at(-1));
+}
+
+/* ---- anlık bağlantı ---- */
+let channel = null, online = false, timer;
+const soon = () => { clearTimeout(timer); timer = setTimeout(() => quietly(refresh()), 250); };
+function receive({ payload }) {
+  const x = toMessage(payload);
+  const s = get();
+  if (s.messages.some((m) => m.id === x.id)) return;
+  if (!s.meetups.some((m) => m.id === x.meetup && m.members.includes('me')) || (x.from !== 'me' && !s.people.some((p) => p.id === x.from))) return soon();
+  set({ messages: merge(s.messages, [x]) });
+  last = Math.max(last, x.id);
+  if (x.from !== 'me') hear(x);
+}
+async function listen() {
+  if (channel) return;
+  const mine = (channel = db.channel(`kisi:${uid}`, { config: { private: true } }));
+  mine.on('broadcast', { event: 'mesaj' }, receive).on('broadcast', { event: 'degisti' }, soon);
+  await quietly(db.realtime.setAuth());
+  if (channel === mine) mine.subscribe((status) => { online = status === 'SUBSCRIBED'; if (online) soon(); }); // bağlantı kopup gelince arada kaçanları al
+}
+const unlisten = () => { if (channel) quietly(db.removeChannel(channel)); channel = null; online = false; clearTimeout(timer); };
+
+/* ---- açılış ---- */
+let filmTimer;
+function forget() {
+  unlisten();
+  uid = null; last = 0; filmsDirty = false; confirmed = '';
+  clearTimeout(filmTimer);
+  set({ ...empty(), down: false });
+}
+db.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT' && uid) setTimeout(forget); });
+
+export async function prepare() {
+  const kept = stored('localStorage', KEY), signup = stored('sessionStorage', SIGNUP); // durum değişince ikisi de yeniden yazılır, önce oku
+  const { data, error } = await db.auth.getSession();
+  if (!data.session && !error) { // giriş yapılmamış
+    keep('localStorage', KEY, null);
+    if (signup) setDraft('signup', { ...signup, step: signup.step === 'code' ? 'code' : 'phone' });
+    return;
+  }
+  uid = data.session?.user.id || kept?.me?.uid || null;
+  if (kept?.v === 1 && kept.me?.uid === uid) {
+    set({ ...empty(), ...kept });
+    last = Math.max(0, ...kept.messages.map((x) => x.id));
+    listen();
+    quietly(refresh(true));
+    return;
+  }
+  try { await refresh(true); } catch { return set({ down: true }); }
+  if (get().me) listen(); else setDraft('signup', { ...signup, step: 'you' }); // telefonu onaylı, profili yok
+}
+
+async function saveFilms() {
+  clearTimeout(filmTimer);
+  if (!filmsDirty || !get().me) return;
+  filmsDirty = false;
+  try { await write({ films: get().me.films }); } catch (e) { filmsDirty = true; throw e; }
+}
+const write = (patch) => ask(db.from('profiles').update(patch).eq('id', uid));
+
+// Ana ekranlardan birine geçince liste eskiyse tazele
+export const look = () => { if (get().me && Date.now() - stamp > 8000) quietly(refresh()); };
+
+export function begin(say) {
+  tell = say;
+  let tried = 0;
+  const wake = () => {
+    if (document.visibilityState !== 'visible') return void quietly(saveFilms());
+    if (!get().me || Date.now() - Math.max(stamp, tried) < 5000) return;
+    tried = Date.now();
+    if (filmsDirty) quietly(saveFilms());
+    quietly(refresh());
+  };
+  // Anlık bağlantı çalışırken dakikada bir, çalışmıyorken 12 saniyede bir yoklar.
+  const tick = setInterval(() => { if (Date.now() - Math.max(stamp, tried) > (online ? 60e3 : 12e3)) wake(); }, 3000);
+  document.addEventListener('visibilitychange', wake);
+  addEventListener('online', wake);
+  return () => { clearInterval(tick); document.removeEventListener('visibilitychange', wake); removeEventListener('online', wake); };
+}
+
+/* ---- yapılabilecek işler ---- */
+let confirmed = ''; // SMS koduyla onaylanan numara
+const intl = (phone) => `+90${phoneDigits(phone)}`;
+const then = async (promise) => { const x = await promise; await quietly(refresh()); return x; }; // işlem oldu; ekran yenilenemezse yine de hata sayma
+const actions = {
+  async sendCode(phone) { check(await db.auth.signInWithOtp({ phone: intl(phone) })); },
+  // true: bu numaranın hesabı var, içeri girildi. false: kayıt sürüyor.
+  async checkCode(phone, code) {
+    if (confirmed !== intl(phone)) { // kod bir kez kullanılır; sonraki adımda bağlantı koparsa yeniden sorulmaz
+      const { user } = check(await db.auth.verifyOtp({ phone: intl(phone), token: code, type: 'sms' }));
+      uid = user.id;
+      confirmed = intl(phone);
+    }
+    await refresh(true);
+    if (!get().me) return false;
+    set({ drafts: {} });
+    listen();
+    return true;
+  },
+  async signUp({ birth, name, district, bio, films, habits }) {
+    if (!isAdult(birth)) fail('Filmpresso 18 yaş ve üzeri içindir.');
+    const problem = checkProfile({ name, district, bio });
+    if (problem) fail(problem);
+    await rpc('sign_up', { p_name: name.trim(), p_birth: birth, p_district: district, p_bio: (bio || '').trim(), p_films: films, p_habits: habits });
+    await refresh(true);
+    set({ drafts: {} });
+    listen();
+  },
+  async signOut() {
+    await quietly(saveFilms());
+    await quietly(db.auth.signOut({ scope: 'local' }));
+    keep('localStorage', SESSION, null); // bağlantı yokken de bu cihazdan çıkılsın
+    forget();
+  },
+  async removeAccount() {
+    await rpc('delete_account');
+    await quietly(db.auth.signOut({ scope: 'local' }));
+    keep('localStorage', SESSION, null);
+    forget();
+  },
+  async updateMe(patch) {
+    const next = { ...get().me, ...patch };
+    const problem = checkProfile(next);
+    if (problem) fail(problem);
+    if (Object.keys(patch).every((k) => k === 'films')) { // film seçerken her dokunuş ayrı istek olmasın
+      set({ me: next });
+      filmsDirty = true;
+      clearTimeout(filmTimer);
+      filmTimer = setTimeout(() => saveFilms().catch(() => tell({ text: 'Film listen kaydedilemedi. Bağlantı gelince yeniden denenecek.' })), 800);
+      return;
+    }
+    const clean = { district: next.district, bio: next.bio.trim(), habits: next.habits, ...(!next.verified && { name: next.name.trim() }) };
+    await write(clean);
+    set((s) => ({ me: { ...s.me, ...clean }, drafts: { ...s.drafts, edit: undefined } }));
+  },
+  askVerification: () => then(rpc('ask_verification')),
+  async loadPerson(pid) {
+    const p = await rpc('person_card', { p_person: pid });
+    if (p) set((s) => ({ people: [...s.people.filter((x) => x.id !== pid), { ...p, color: color(pid) }] }));
+  },
+
+  async createMeetup(input) {
+    if (!get().me?.verified) fail(STANDING_TEXT.unverified);
+    const problem = checkMeetup(input);
+    if (problem) fail(problem);
+    const id = await then(rpc('create_meetup', { p_film: input.film.trim(), p_venue: input.venue.trim(), p_starts_at: new Date(input.at).toISOString(), p_seats: input.seats, p_ticket: input.ticket, p_popcorn: input.popcorn, p_coffee: input.coffee, p_note: (input.note || '').trim(), p_film_id: input.filmId || null, p_poster: input.poster || '' }));
+    setDraft('create', undefined);
+    return id;
+  },
+  cancelMeetup: (mid) => then(rpc('cancel_meetup', { p_meetup: mid })),
+  leaveMeetup: (mid) => then(rpc('leave_meetup', { p_meetup: mid })),
+  async requestJoin(mid, note = '') {
+    const m = meetup(mid);
+    const st = m ? standingOf(m) : 'cancelled';
+    if (st !== 'open') fail(STANDING_TEXT[st]);
+    await then(rpc('request_join', { p_meetup: mid, p_note: note.trim().slice(0, 140) }));
+  },
+  async withdraw(mid) { if (myRequest(mid)?.status === 'pending') await then(rpc('withdraw_request', { p_meetup: mid })); },
+  decide: (rid, status) => then(rpc('decide_request', { p_request: rid, p_status: status })),
+
+  async send(mid, text) {
+    const body = text.trim();
+    const m = meetup(mid);
+    if (!body) return;
+    if (!m?.members.includes('me') || m.cancelled) fail('Bu sohbet artık açık değil.');
+    if (body.length > 500) fail('Mesajın en fazla 500 harf olabilir.');
+    const temp = { id: `yolda-${Date.now()}`, meetup: mid, from: 'me', text: body, at: Date.now(), pending: true };
+    set((s) => ({ messages: [...s.messages, temp] }));
+    try {
+      const id = await rpc('send_message', { p_meetup: mid, p_body: body });
+      set((s) => ({ messages: merge(s.messages.filter((x) => x.id !== temp.id), s.messages.some((x) => x.id === id) ? [] : [{ ...temp, id, pending: false }]) }));
+      last = Math.max(last, id);
+    } catch (e) {
+      set((s) => ({ messages: s.messages.filter((x) => x.id !== temp.id) }));
+      throw e;
+    }
+  },
+  markSeen(mid) {
+    if (!unread(mid)) return;
+    set((s) => ({ seen: { ...s.seen, [mid]: Math.max(Date.now(), ...messagesOf(mid).filter((x) => !x.pending).map((x) => x.at)) } }));
+    quietly(rpc('mark_seen', { p_meetup: mid }));
+  },
+
+  block: (pid) => then(rpc('block_person', { p_person: pid })),
+  unblock: (pid) => then(ask(db.from('blocks').delete().eq('blocker', uid).eq('blocked', pid))),
+  async report({ person: pid, meetup: mid, reason, detail = '' }) {
+    if (!reason) fail('Bir sebep seç.');
+    await rpc('report_person', { p_person: pid, p_reason: reason, p_detail: detail.trim().slice(0, 500), p_meetup: mid || null });
+  },
+
+  // Yalnızca Filmpresso ekibi; yetkiyi veritabanı denetler.
+  adminState: () => rpc('admin_state'),
+  adminConfirm: (pid, birth) => rpc('admin_confirm', { p_person: pid, p_birth: birth }),
+  adminCloseReport: (rid) => rpc('admin_close_report', { p_report: rid }),
+  adminSuspend: (pid, on) => rpc('admin_suspend', { p_person: pid, p_on: on })
+};
+export const api = Object.fromEntries(Object.entries(actions).map(([name, run]) => [name, name === 'markSeen' ? run : once(name, async (...args) => run(...args))]));
