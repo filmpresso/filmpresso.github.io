@@ -227,6 +227,35 @@ select{padding-right:42px;background:var(--paper) url("data:image/svg+xml,%3Csvg
 .hero h1{font-size:clamp(46px,15.4vw,60px);line-height:1;letter-spacing:-.03em}
 .hero h1 span{color:var(--yellow)}
 .hero .lead{margin-top:8px;font-size:clamp(20px,6vw,24px);line-height:1.2;font-weight:700}
+.how{display:flex;flex-wrap:wrap;margin-top:10px;font-weight:600;font-size:clamp(13px,4.1vw,16px)}
+.how li{display:flex;align-items:center;white-space:nowrap}
+.how li+li::before{content:"";width:6px;height:6px;margin:0 clamp(6px,2.3vw,10px);border-radius:50%;background:var(--yellow)}
+/* tanıtım: makara yuvarlanıp gelir, yüzler belirir, çevresinde fincan oluşur, film üç kare ilerler */
+.hero svg *{transform-box:view-box;transform-origin:0 0}
+.hero .smile,.hero .unlaid{opacity:0}
+.hero .unlaid{fill:var(--red)}
+.hero .smile{fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.hero .eye,.hero .mouth{fill:var(--ink)}
+.hero .eye{stroke:none}
+.intro .roll{animation:roll 1.25s .2s both}
+.intro .turn{animation:turn 1.25s .2s both,tick .7s 3.7s cubic-bezier(.5,0,.2,1) forwards}
+.intro .unlaid{animation:hide 1.45s step-end both}
+.intro .strip{animation:pull .7s 3.7s cubic-bezier(.5,0,.2,1) forwards}
+.intro .smile{animation:smile 2.3s calc(1.4s + var(--i)*.09s) both}
+.intro .mug{--from:scale(.8);animation:pop .5s 2.2s cubic-bezier(.34,1.7,.5,1) both}
+.intro .crema{--from:scale(.88);animation:pop .5s 2.27s cubic-bezier(.34,1.7,.5,1) both}
+.intro .saucer{--from:scale(.6);animation:pop .6s 2.33s cubic-bezier(.34,1.45,.5,1) both}
+.intro .handle{--from:translateX(-98px);animation:pop .45s 2.48s cubic-bezier(.34,1.6,.5,1) both}
+.intro .how li{animation:step .4s ease-out both}
+.intro .how li:nth-child(1){animation-delay:.6s}.intro .how li:nth-child(2){animation-delay:1.5s}.intro .how li:nth-child(3){animation-delay:2.35s}
+@keyframes roll{from{transform:translateX(400px);animation-timing-function:cubic-bezier(.3,.6,.35,1)}80%{transform:translateX(-10px);animation-timing-function:ease-in-out}to{transform:none}}
+@keyframes turn{from{transform:rotate(243.8deg);animation-timing-function:cubic-bezier(.3,.6,.35,1)}80%{transform:rotate(-6.1deg);animation-timing-function:ease-in-out}to{transform:none}}
+@keyframes tick{to{transform:rotate(72deg)}}
+@keyframes pull{to{transform:translateX(-120px)}}
+@keyframes hide{from{opacity:1}to{opacity:0}}
+@keyframes smile{from{opacity:0;transform:scale(.3)}8%{opacity:1;transform:scale(1.25)}13%,90%{opacity:1;transform:none}to{opacity:0;transform:none}}
+@keyframes pop{from{opacity:0;transform:var(--from)}1%{opacity:1}to{opacity:1;transform:none}}
+@keyframes step{from{opacity:0;transform:translateY(8px)}}
 .panel{background:var(--ground);border-radius:26px 26px 0 0;margin-top:-26px;padding:22px 20px 24px;display:flex;flex-direction:column;gap:12px;position:relative}
 .welcome{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;background:var(--red)}
 .welcome .hero{padding-bottom:48px}

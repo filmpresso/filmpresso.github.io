@@ -43,7 +43,7 @@ export function Home() {
   const waiting = myMeetups().filter((m) => m.host === 'me' && !m.cancelled && pendingFor(m.id).length);
   const count = waiting.reduce((n, m) => n + pendingFor(m.id).length, 0);
   return html`<div class="screen">
-    <div class="top"><span class="brand"><img src="img/icon.svg" alt="" width="34" height="34" />Filmpresso</span><span class="city">Antalya</span>
+    <div class="top"><span class="brand"><img src="img/icon.svg" alt="" width="34" height="34" />Filmpresso</span><span class="city">${count ? '' : 'Şimdilik '}Antalya</span>
       ${count > 0 && html`<button class="link" onClick=${() => (waiting.length === 1 ? go('requests', { id: waiting[0].id }) : go('mine'))}>${count} istek</button>`}</div>
     <h1 tabindex="-1">Bu hafta kiminle izliyorsun?</h1>
     ${rate && html`<button class="item" onClick=${() => go('review', { id: rate.id })}><${Icon} name="heart" /><span class="grow"><b>${rate.film} nasıldı?</b><br /><span class="mute small">Filmi ve birlikte izlediklerini değerlendir.</span></span><${Icon} name="next" /></button>`}
