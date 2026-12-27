@@ -1,0 +1,44 @@
+# İmzalı uygulamayı gerçek bir Android taklitçisinde açıp ekran görüntüsü alır.
+name: Android denemesi
+on:
+  push:
+    branches: [android-dene]
+permissions:
+  contents: write
+jobs:
+  dene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: İmza denetimi
+        run: |
+          mkdir -p cikti
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner verify --verbose --print-certs --min-sdk-version 24 --max-sdk-version 36 Filmpresso.apk | tee cikti/imza.txt
+      - name: Hızlandırmayı aç
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./dene.sh
+      - name: Sonuçları ayrı dala koy
+        if: always()
+        run: |
+          mkdir -p /tmp/s && cp -r cikti/. /tmp/s/ || true
+          git config user.name filmpresso-paket
+          git config user.email noreply@github.com
+          git checkout --orphan android-dene-cikti
+          git rm -rfq .
+          rm -rf cikti && cp -r /tmp/s/. .
+          git add -A
+          git commit -qm "Android denemesi sonuçları"
+          git push -fq origin android-dene-cikti
