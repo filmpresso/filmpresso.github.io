@@ -175,13 +175,27 @@ export function checkProfile({ name, district, bio = '' }) {
   if (bio.length > 200) return 'Tanıtım yazın en fazla 200 harf olabilir.';
   return null;
 }
+/* ---- film sonrası değerlendirme ---- */
+// Kısa adlar veritabanında saklanır; hepsi olumludur, profilde sayı olarak görünür.
+export const REVIEW_TAGS = { sohbet: 'Sohbeti güzel', dakik: 'Zamanında gelir', bilgi: 'Filmden anlar', nazik: 'Nazik' };
+export const NOTE_MAX = 140;
+// Film bittikten sonra 14 gün içinde, en az iki kişinin olduğu buluşmalar değerlendirilir.
+export const canReview = (m, meId, now = Date.now()) => !m.cancelled && !m.reviewed && m.members.includes(meId) && m.members.length > 1 && isPast(m, now) && m.at > now - 14 * DAY;
+export const ratedFilm = (films, film) => films.find((f) => filmKey(f) === filmKey(film) || titleKey(f.title) === titleKey(film.title));
+// Yıldız ve yorumu listedeki filme yazar; film listede yoksa önce ekler.
+export function rateFilm(films, film, { stars = 0, note = '' }) {
+  const list = ratedFilm(films, film) ? films : addFilm(films, film);
+  const text = note.trim().slice(0, NOTE_MAX);
+  const target = ratedFilm(list, film);
+  return list.map((f) => { if (f !== target) return f; const { note: _, ...rest } = f; return { ...rest, stars, ...(text && { note: text }) }; });
+}
 // Afişli kaynaktan gelen filmin numarası vardır; elle eklenen film adıyla tanınır.
 export const filmKey = (f) => (f.id ? `film-${f.id}` : titleKey(f.title));
 export function addFilm(films, film) {
   const f = typeof film === 'string' ? { title: film } : film;
   const title = (f.title || '').trim().replace(/\s+/g, ' ').slice(0, 90);
   if (!titleKey(title) || films.length >= 200 || films.some((x) => filmKey(x) === filmKey({ ...f, title }))) return films;
-  const { id, year, poster, kind } = f;
+  const { id, year = '', poster = '', kind = 'own' } = f;
   return [...films, { title, stars: 0, ...(id && { id, year, poster, kind }) }];
 }
 // Aynı film mi? Numarası varsa numarasına, yoksa adına bakılır. İlanda film adı en fazla 60 harftir.

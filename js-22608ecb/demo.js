@@ -5,6 +5,7 @@ import { empty, get, meetup, messagesOf, myRequest, person, saveWith, set, stand
 
 export const DEMO = true;
 export const DEMO_CODE = '123456';
+export const GOOGLE = false;
 const KEY = 'filmpresso.deneme.1';
 const id = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 const fresh = () => ({ ...empty(), people: PEOPLE, meetups: sampleMeetups(Date.now()), reports: [], queue: [] });
@@ -114,8 +115,20 @@ export const api = {
   },
   markSeen(mid) { if (unread(mid)) set((s) => ({ seen: { ...s.seen, [mid]: Date.now() } })); },
 
+  // Örnek kişiler isteği birkaç saniye sonra kabul eder.
+  async addFriend(pid) {
+    if (get().friends.some((f) => f.id === pid && f.state !== 'got')) return;
+    const st = get().friends.some((f) => f.id === pid) ? 'friend' : 'sent';
+    set((s) => ({ friends: [...s.friends.filter((f) => f.id !== pid), { id: pid, state: st }] }));
+    if (st === 'sent') later(4, { kind: 'friend', from: pid });
+  },
+  async declineFriend(pid) { set((s) => ({ friends: s.friends.filter((f) => f.id !== pid) })); },
+  async removeFriend(pid) { set((s) => ({ friends: s.friends.filter((f) => f.id !== pid) })); },
+  async reviewMeetup(mid) { patchMeetup(mid, () => ({ reviewed: true })); },
+
   async block(pid) {
     set((s) => ({
+      friends: s.friends.filter((f) => f.id !== pid),
       blocked: [...new Set([...s.blocked, pid])],
       queue: s.queue.filter((q) => q.from !== pid),
       requests: s.requests.map((r) => (r.from === pid && r.status === 'pending' ? { ...r, status: 'closed' } : r))
@@ -139,6 +152,12 @@ function runQueue(notify) {
   if (!due.length) return;
   set((s) => ({ queue: s.queue.filter((q) => !due.includes(q)) }));
   for (const q of due) {
+    if (q.kind === 'friend') {
+      if (!get().friends.some((f) => f.id === q.from && f.state === 'sent')) continue;
+      set((s) => ({ friends: s.friends.map((f) => (f.id === q.from ? { ...f, state: 'friend' } : f)) }));
+      notify({ text: `${person(q.from).name} artık arkadaşın.`, action: 'Gör', to: ['person', { id: q.from }] });
+      continue;
+    }
     const m = meetup(q.meetup);
     if (!m || m.cancelled) continue;
     const who = person(q.from || m.host);

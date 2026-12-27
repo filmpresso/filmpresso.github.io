@@ -256,10 +256,10 @@ function Poster({ path, person }) {
   const [bad, setBad] = useState('');
   return bad === path ? null : html`<img class="cover" src=${posterUrl(path, person ? 'h632' : 'w342')} alt="" loading="lazy" width="342" height="513" onError=${() => setBad(path)} />`;
 }
-// Çizimli kartta ad kartın içinde, gerçek afişte altında durur. Afiş açılmazsa yerinde çizim kalır.
-export function FilmCard({ film, children }) {
+// Çizimli kartta ad kartın içinde, gerçek afişte altında durur (under: çizimde de altında). Afiş açılmazsa yerinde çizim kalır.
+export function FilmCard({ film, under, children }) {
   const text = html`<b class=${isLong(film.title) ? 'long' : ''}>${film.title}</b><small>${children || film.year || 'Film'}</small>`;
-  return film.poster
-    ? html`<span class="filmcard"><span class=${`poster t${film.theme}`}><${Art} name=${film.art} /><${Poster} path=${film.poster} person=${film.kind === 'kisi'} /></span><span class="cap">${text}</span></span>`
+  return film.poster || under
+    ? html`<span class="filmcard"><span class=${`poster t${film.theme}`}><${Art} name=${film.art} />${film.poster && html`<${Poster} path=${film.poster} person=${film.kind === 'kisi'} />`}</span><span class="cap">${text}</span></span>`
     : html`<span class=${`poster t${film.theme}`}><${Art} name=${film.art} />${text}</span>`;
 }

@@ -3,10 +3,11 @@
 import { SERVER } from './config.js';
 import { createClient } from './vendor/supabase.js';
 import { checkMeetup, checkProfile, isAdult, phoneDigits, STANDING_TEXT } from './rules.js';
-import { empty, get, meetup, messagesOf, myRequest, saveWith, set, setDraft, someone, standingOf, unread } from './state.js';
+import { empty, friendOf, get, meetup, messagesOf, myRequest, saveWith, set, setDraft, someone, standingOf, unread } from './state.js';
 
 export const DEMO = false;
 export const DEMO_CODE = null;
+export const GOOGLE = Boolean(SERVER.google);
 
 const KEY = 'filmpresso.1', SESSION = 'filmpresso.oturum', SIGNUP = 'filmpresso.kayit';
 const db = createClient(SERVER.url, SERVER.key, { auth: { storageKey: SESSION, detectSessionInUrl: false } });
@@ -28,7 +29,8 @@ const AUTH = {
   otp_expired: 'Kod yanlış ya da süresi dolmuş. Bir daha dene.', invalid_credentials: 'Kod yanlış, bir daha dene.',
   over_sms_send_rate_limit: 'Çok sık kod istedin. Bir dakika sonra yeniden dene.', over_request_rate_limit: 'Çok sık denedin. Biraz sonra yeniden dene.',
   sms_send_failed: 'SMS gönderilemedi. Numaranı kontrol edip biraz sonra yeniden dene.',
-  phone_provider_disabled: 'Telefonla giriş şu an kapalı.', signup_disabled: 'Yeni kayıt şu an kapalı.', user_banned: 'Bu hesap kapatıldı.'
+  phone_provider_disabled: 'Telefonla giriş şu an kapalı.', provider_disabled: 'Google ile giriş şu an kapalı.', manual_linking_disabled: 'Google hesabı bağlama şu an kapalı.',
+  identity_already_exists: 'Bu Google hesabıyla zaten başka bir Filmpresso hesabı var.', email_exists: 'Bu Google hesabıyla zaten başka bir Filmpresso hesabı var.', signup_disabled: 'Yeni kayıt şu an kapalı.', user_banned: 'Bu hesap kapatıldı.'
 };
 const words = (e) => {
   if (e.code === 'P0001') return e.message; // veritabanı kuralları zaten Türkçe konuşur
@@ -132,19 +134,21 @@ async function load(full) {
   set({
     down: false,
     // Kendin için bekleyen fotoğrafın, yoksa onaylanan görünür.
-    me: { ...s.me, id: 'me', uid, color: 'yellow', approved: s.me.photo, photo: s.me.photoStatus?.waiting || s.me.photo, ...unsaved(before.me || {}) },
+    me: { ...s.me, id: 'me', uid, color: 'yellow', approved: s.me.photo, photo: s.me.photoStatus?.waiting || s.me.photo, google: linked, ...unsaved(before.me || {}) },
     people: s.people.map((p) => ({ ...known.get(p.id), ...p, color: color(p.id) })),
     meetups: s.meetups.map(({ seen, ...m }) => ({ ...m, host: own(m.host), members: m.members.map(own), at: when(m.at) })),
     requests: s.requests.map((r) => ({ ...r, from: own(r.from), at: when(r.at) })),
     messages: merge(full ? before.messages.filter((x) => x.pending) : before.messages.filter((x) => inside.has(x.meetup)), fresh),
     seen: Object.fromEntries(s.meetups.filter((m) => m.seen).map((m) => [m.id, Math.max(before.seen[m.id] || 0, when(m.seen))])),
-    blocked: s.blocked
+    blocked: s.blocked,
+    friends: s.friends || []
   });
   last = Math.max(full ? 0 : last, ...fresh.map((x) => x.id));
   announce(before, get());
   seePhotos();
   if (changed) await load(true);
 }
+let linked = false; // bu hesap Google'a bağlı mı?
 let running = null, queued = null, wantFull = false;
 // Bir güncelleme sürerken yenisi istenirse sıraya girer; bekleyen kişi en güncel durumu görür.
 function refresh(full = false) {
@@ -167,6 +171,12 @@ function announce(old, now) {
     if (r.from === 'me' && r.status === 'accepted' && was.get(r.id) === 'pending') tell({ text: `${someone(m.host).name} isteğini kabul etti.`, action: 'Sohbeti aç', to: ['chat', { id: m.id }] });
   }
   for (const m of now.meetups) if (m.cancelled && m.host !== 'me' && old.meetups.some((x) => x.id === m.id && !x.cancelled)) tell({ text: `${m.film} buluşması iptal edildi.`, action: 'Gör', to: ['meetup', { id: m.id }] });
+  const pals = new Map(old.friends.map((f) => [f.id, f.state]));
+  for (const f of now.friends) {
+    if (f.state === 'got' && !pals.has(f.id)) tell({ text: `${someone(f.id).name} seni arkadaş olarak eklemek istiyor.`, action: 'Gör', to: ['person', { id: f.id }] });
+    if (f.state === 'friend' && pals.get(f.id) === 'sent') tell({ text: `${someone(f.id).name} artık arkadaşın.`, action: 'Gör', to: ['person', { id: f.id }] });
+  }
+  for (const m of now.meetups) if (friendOf(m.host) === 'friend' && !m.cancelled && m.at > Date.now() && !old.meetups.some((x) => x.id === m.id)) tell({ text: `Arkadaşın ${someone(m.host).name} buluşma kurdu: ${m.film}`, action: 'Gör', to: ['meetup', { id: m.id }] });
   if (now.me.verified && !old.me.verified) tell({ text: 'Kimliğin doğrulandı, artık buluşabilirsin.' });
   if (old.me.photoStatus?.waiting && !now.me.photoStatus?.waiting) {
     if (now.me.approved === old.me.photoStatus.waiting) tell({ text: 'Fotoğrafın onaylandı, artık herkes görüyor.' });
@@ -199,6 +209,33 @@ async function listen() {
 }
 const unlisten = () => { if (channel) quietly(db.removeChannel(channel)); channel = null; online = false; clearTimeout(timer); };
 
+/* ---- Google: kişi Google sayfasına gider, Google imzalı bir kimlik belgesiyle bu sayfaya geri yollar ---- */
+// Yalnızca e-posta adresi istenir; ad, soyad ve profil fotoğrafı istenmez.
+// state, dönüşün bu cihazdan başlatılan girişe ait olduğunu; nonce, belgenin bir kez kullanıldığını gösterir.
+const TRIP = 'filmpresso.google';
+const hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+async function toGoogle(link = false) {
+  const [state, nonce] = [0, 1].map(() => hex(crypto.getRandomValues(new Uint8Array(24))));
+  keep('localStorage', TRIP, { state, nonce, link, at: Date.now() });
+  const hashed = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce)));
+  location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: SERVER.google, redirect_uri: `${location.origin}/`, response_type: 'id_token', scope: 'openid email', nonce: hashed, state, prompt: 'select_account' })}`);
+}
+let greeting = null; // dönüşte söylenecek söz; uygulama açılınca gösterilir
+async function fromGoogle() {
+  const back = new URLSearchParams(location.hash.slice(1));
+  if (!back.has('id_token') && !back.has('error')) return;
+  history.replaceState(null, '', location.pathname); // belge adres çubuğunda ve geçmişte kalmasın
+  const trip = stored('localStorage', TRIP);
+  keep('localStorage', TRIP, null);
+  if (back.has('error')) { if (back.get('error') !== 'access_denied') greeting = { text: 'Google ile giriş tamamlanamadı, yeniden dene.' }; return; }
+  if (!trip || trip.state !== back.get('state') || Date.now() - trip.at > 15 * 60e3) { greeting = { text: 'Google ile giriş yarım kaldı, yeniden dene.' }; return; }
+  const card = { provider: 'google', token: back.get('id_token'), nonce: trip.nonce };
+  try {
+    check(await (trip.link ? db.auth.linkIdentity(card) : db.auth.signInWithIdToken(card)));
+    if (trip.link) greeting = { text: 'Google hesabın bağlandı. Artık onunla da girebilirsin.' };
+  } catch (e) { greeting = { text: e.message }; }
+}
+
 /* ---- açılış ---- */
 let saveTimer;
 function forget() {
@@ -211,13 +248,16 @@ db.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT' && uid) setTim
 
 export async function prepare() {
   const kept = stored('localStorage', KEY), signup = stored('sessionStorage', SIGNUP); // durum değişince ikisi de yeniden yazılır, önce oku
+  await fromGoogle();
   const { data, error } = await db.auth.getSession();
   if (!data.session && !error) { // giriş yapılmamış
     keep('localStorage', KEY, null);
     if (signup) setDraft('signup', { ...signup, step: signup.step === 'code' ? 'code' : 'phone' });
     return;
   }
-  uid = data.session?.user.id || kept?.me?.uid || null;
+  const user = data.session?.user;
+  uid = user?.id || kept?.me?.uid || null;
+  linked = Boolean(user?.app_metadata?.providers?.includes('google'));
   if (kept?.v === 1 && kept.me?.uid === uid) {
     set({ ...empty(), ...kept });
     last = Math.max(0, ...kept.messages.map((x) => x.id));
@@ -226,7 +266,8 @@ export async function prepare() {
     return;
   }
   try { await refresh(true); } catch { return set({ down: true }); }
-  if (get().me) listen(); else setDraft('signup', { ...signup, step: 'you' }); // telefonu onaylı, profili yok
+  // Girişi onaylı ama profili yok: kayıt, ad ve doğum tarihiyle sürer.
+  if (get().me) listen(); else setDraft('signup', { ...signup, step: signup?.step === 'films' ? 'films' : 'you', google: linked });
 }
 
 async function saveLists() {
@@ -243,6 +284,7 @@ export const look = () => { if (get().me && Date.now() - stamp > 8000) quietly(r
 
 export function begin(say) {
   tell = say;
+  if (greeting) { tell(greeting); greeting = null; }
   let tried = 0;
   const wake = () => {
     if (document.visibilityState !== 'visible') return void quietly(saveLists());
@@ -263,6 +305,8 @@ let confirmed = ''; // SMS koduyla onaylanan numara
 const intl = (phone) => `+90${phoneDigits(phone)}`;
 const then = async (promise) => { const x = await promise; await quietly(refresh()); return x; }; // işlem oldu; ekran yenilenemezse yine de hata sayma
 const actions = {
+  google: () => toGoogle(),
+  linkGoogle: () => toGoogle(true),
   async sendCode(phone) { check(await db.auth.signInWithOtp({ phone: intl(phone) })); },
   // true: bu numaranın hesabı var, içeri girildi. false: kayıt sürüyor.
   async checkCode(phone, code) {
@@ -317,7 +361,7 @@ const actions = {
     if ('photo' in patch) await savePhoto(patch.photo);
     set((s) => ({ drafts: { ...s.drafts, edit: undefined } }));
   },
-  askVerification: () => then(rpc('ask_verification')),
+  askVerification: (contact) => then(rpc('ask_verification', contact ? { p_contact: intl(contact) } : {})),
   async loadPerson(pid) {
     const p = await rpc('person_card', { p_person: pid });
     if (!p) return;
@@ -366,6 +410,11 @@ const actions = {
     set((s) => ({ seen: { ...s.seen, [mid]: Math.max(Date.now(), ...messagesOf(mid).filter((x) => !x.pending).map((x) => x.at)) } }));
     quietly(rpc('mark_seen', { p_meetup: mid }));
   },
+
+  addFriend: (pid) => then(rpc('add_friend', { p_person: pid })), // o da eklemişse arkadaş olunur
+  declineFriend: (pid) => then(rpc('decline_friend', { p_person: pid })),
+  removeFriend: (pid) => then(rpc('remove_friend', { p_person: pid })),
+  reviewMeetup: (mid, people) => then(rpc('review_meetup', { p_meetup: mid, p_people: people })),
 
   block: (pid) => then(rpc('block_person', { p_person: pid })),
   unblock: (pid) => then(ask(db.from('blocks').delete().eq('blocker', uid).eq('blocked', pid))),

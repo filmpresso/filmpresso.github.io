@@ -58,8 +58,10 @@ export function Admin() {
           ${r.evidence.length > 0 && html`<ul class="note small stack tight">${r.evidence.map((x, i) => html`<li key=${i}><b>${x.person === r.person ? r.name : r.by}:</b> ${x.body}</li>`)}</ul>`}
           <div class="row tight wrap"><button class="btn onpaper slim auto" onClick=${() => openPerson(r.person)}>Profili</button><button class="btn onpaper slim auto" onClick=${() => run(() => api.adminCloseReport(r.id))}>Kapat</button><button class="btn slim auto" onClick=${() => setOpen({ kind: 'suspend', who: { id: r.person, name: r.name } })}>Askıya al</button></div>
         </article>`) : none('Açık şikâyet yok.')}</section>
+      ${data.absent.length > 0 && html`<section class="stack tight"><h2>Buluşmaya gelmeyenler</h2>
+        ${data.absent.map((p) => html`<div class="card row between" key=${p.id}><span><b>${p.name}</b><br /><span class="mute small">Son 60 günde ${p.count} buluşmaya gelmedi</span></span><button class="link" onClick=${() => openPerson(p.id)}>Profili</button></div>`)}</section>`}
       ${data.suspended.length > 0 && html`<section class="stack tight"><h2>Askıdakiler</h2>
-        ${data.suspended.map((p) => html`<div class="card row between" key=${p.id}><span><b>${p.name}</b><br /><span class="mute small">${on(p.at)}, telefonu ${p.phone} ile bitiyor</span></span><button class="link" onClick=${() => run(() => api.adminSuspend(p.id, false))}>Askıdan al</button></div>`)}</section>`}`}
+        ${data.suspended.map((p) => html`<div class="card row between" key=${p.id}><span><b>${p.name}</b><br /><span class="mute small">${on(p.at)}, ${p.phone ? `telefonu ${p.phone} ile bitiyor` : p.email}</span></span><button class="link" onClick=${() => run(() => api.adminSuspend(p.id, false))}>Askıdan al</button></div>`)}</section>`}`}
     ${open?.kind === 'confirm' && html`<${ConfirmSheet} who=${open.who} onClose=${close} onDone=${() => { close(); load(); }} />`}
     ${open?.kind === 'suspend' && html`<${Confirm} title=${`${open.who.name} askıya alınsın mı?`} text="Uygulamayı kullanamaz, başkaları onu göremez. Gelecek buluşmaları iptal olur. Sonradan geri alabilirsin." yes="Askıya al" onClose=${close} onYes=${() => run(() => api.adminSuspend(open.who.id, true))} />`}
   </div>`;

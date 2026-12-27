@@ -1,7 +1,7 @@
 // Filmpresso — başlangıç noktası
 import { html, render, useEffect, useLayoutEffect, useRef, useState } from './lib.js';
 import { go, restore, ROOTS, route, snapshot, useRoute } from './nav.js';
-import { api, attention, begin, get, look, prepare, useStore } from './store.js';
+import { api, attention, begin, friendAsks, get, look, prepare, useStore } from './store.js';
 import { arrived, attempt, Icon, notify, Toast } from './ui.js';
 import { Welcome } from './screens/welcome.js';
 import { Home } from './screens/home.js';
@@ -13,9 +13,10 @@ import { Edit, MyFilms, Person, Privacy, Profile, Rules, Verify } from './screen
 import { Admin } from './screens/admin.js';
 import { Film } from './screens/film.js';
 import { EditFavs, PickFav } from './screens/favs.js';
+import { Review } from './screens/review.js';
 import { CONTACT } from './config.js';
 
-const SCREENS = { home: Home, meetup: Meetup, requests: Requests, create: Create, chat: Chat, mine: Mine, person: Person, profile: Profile, edit: Edit, films: MyFilms, verify: Verify, rules: Rules, privacy: Privacy, admin: Admin, film: Film, favs: EditFavs, fav: PickFav };
+const SCREENS = { home: Home, meetup: Meetup, requests: Requests, create: Create, chat: Chat, mine: Mine, person: Person, profile: Profile, edit: Edit, films: MyFilms, verify: Verify, rules: Rules, privacy: Privacy, admin: Admin, film: Film, favs: EditFavs, fav: PickFav, review: Review };
 const OPEN = ['rules', 'privacy']; // giriş yapmadan da okunabilenler
 
 function Nav({ current }) {
@@ -25,7 +26,7 @@ function Nav({ current }) {
     ${Tab({ name: 'home', icon: 'search', label: 'Keşfet' })}
     <button class="make" aria-label="Buluşma kur" onClick=${() => go('create')}><${Icon} name="plus" size="20" weight="2.6" />Kur</button>
     ${Tab({ name: 'mine', icon: 'ticket', label: 'Buluşmalarım', badge: n })}
-    ${Tab({ name: 'profile', icon: 'person', label: 'Profil', badge: get().me.todo })}
+    ${Tab({ name: 'profile', icon: 'person', label: 'Profil', badge: (get().me.todo || 0) + friendAsks().length })}
   </nav>`;
 }
 

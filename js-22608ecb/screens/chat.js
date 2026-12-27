@@ -2,7 +2,7 @@
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { back, go } from '../nav.js';
 import { api, draft, meetup, messagesOf, setDraft, someone as person } from '../store.js';
-import { isPast, meetAt, nearDay, personalTags, planText, time } from '../rules.js';
+import { canReview, isPast, meetAt, nearDay, personalTags, planText, time } from '../rules.js';
 import { SessionLink } from '../shelf.js';
 import { Icon, notify, Problem, ReportSheet, Sheet, Tags } from '../ui.js';
 
@@ -49,7 +49,7 @@ export function Chat({ id }) {
       <li class="info">Kimseye önceden para gönderme. Buluşma yeri sinema girişi.</li>
       ${list.map((x) => html`<li key=${x.id} class=${`${x.from === 'me' ? 'me' : ''} ${x.pending ? 'sending' : ''}`.trim()}>${x.from !== 'me' && names.length > 1 && html`<small>${person(x.from).name}</small>`}${x.text}</li>`)}
     </ol>
-    ${closed ? html`<p class="compose mute strong">${closed}</p>` : html`<div class="compose">
+    ${closed ? html`<div class="compose"><p class="mute strong">${closed}</p>${canReview(m, 'me') && html`<button class="btn" onClick=${() => go('review', { id })}>Filmi ve buluşmayı değerlendir</button>`}</div>` : html`<div class="compose">
       ${problem && html`<${Problem} text=${problem} />`}
       ${!text && html`<div class="pills" role="group" aria-label="Hazır yanıtlar">${QUICK.map((q) => html`<button class="pill" key=${q} onClick=${() => send(q)}>${q}</button>`)}</div>`}
       <form onSubmit=${(e) => { e.preventDefault(); send(text); }}><label class="sr" for="message">Mesaj yaz</label>

@@ -3,9 +3,10 @@ import { html, useEffect, useState } from './lib.js';
 import { CATALOG, FilmCard, filmInfo, search, SHELVES } from './films.js';
 import { NOW, nowFilm, sessions } from './cinemas.js';
 import { filmDetails, listFilms, live, nowPlaying } from './tmdb.js';
-import { addFilm, duration, filmKey, titleKey } from './rules.js';
+import { addFilm, duration, filmKey, NOTE_MAX, titleKey } from './rules.js';
 import { Choice, Icon, Problem, SearchBox, Sheet, Star } from './ui.js';
 
+export const Stars = ({ value, onPick }) => html`<div class="stars" role="group" aria-label="Puanın">${[1, 2, 3, 4, 5].map((n) => html`<button type="button" key=${n} class=${n <= value ? 'on' : ''} aria-pressed=${n === value} aria-label=${`${n} yıldız`} onClick=${() => onPick(n)}><${Star} size="32" /></button>`)}</div>`;
 const Rate = ({ stars }) => html`<span class="rate"><${Star} size="13" />${stars} / 5</span>`;
 const PAGE = 24;
 
@@ -59,7 +60,7 @@ export function FilmShelf({ films, onChange }) {
   const missing = q.length > 1 && !waiting && !all.some((f) => titleKey(f.title) === q);
 
   const add = (film) => onChange(addFilm(films, film));
-  const rate = (stars) => onChange(films.map((f) => (filmKey(f) === open.key ? { ...f, stars } : f)));
+  const patch = (change) => onChange(films.map((f) => { if (filmKey(f) !== open.key) return f; const { note, ...rest } = { ...f, ...change }; return { ...rest, ...(note && { note }) }; }));
   const Card = (f) => {
     const on = mine.get(f.key);
     return html`<li key=${f.key}><button type="button" class="pick" aria-pressed=${!!on} aria-label=${on ? `${f.title}: izledin, puan ver ya da çıkar` : `${f.title}: izledim`} onClick=${() => (on ? setOpen(f) : add(f))}>
@@ -80,7 +81,8 @@ export function FilmShelf({ films, onChange }) {
     <${Credit} />
     ${open && html`<${Sheet} title=${open.title} onClose=${() => setOpen(null)}>
       <div class="ratebox"><${FilmCard} film=${open} /><div class="stack tight"><p class="strong">Kaç yıldız verirsin?</p>
-        <div class="stars" role="group" aria-label="Puanın">${[1, 2, 3, 4, 5].map((n) => { const now = mine.get(open.key)?.stars || 0; return html`<button type="button" key=${n} class=${n <= now ? 'on' : ''} aria-pressed=${n === now} aria-label=${`${n} yıldız`} onClick=${() => rate(n)}><${Star} size="32" /></button>`; })}</div></div></div>
+        <${Stars} value=${mine.get(open.key)?.stars || 0} onPick=${(stars) => patch({ stars })} /></div></div>
+      <div class="field"><label for="film-note">Bir cümleyle yorumun</label><textarea id="film-note" maxlength=${NOTE_MAX} value=${mine.get(open.key)?.note || ''} placeholder="Profilinde görünür. İsteğe bağlı." onInput=${(e) => patch({ note: e.target.value })}></textarea></div>
       <button type="button" class="btn dark" onClick=${() => setOpen(null)}>Tamam</button>
       <button type="button" class="link red" onClick=${() => { onChange(films.filter((f) => filmKey(f) !== open.key)); setOpen(null); }}>Listemden çıkar</button>
     <//>`}
@@ -93,6 +95,16 @@ export function Films({ films, mine }) {
   return html`<ul class="films">${films.slice(0, more ? undefined : FIRST).map((f) => html`<li key=${filmKey(f)}><${FilmCard} film=${filmInfo(f)}>${f.stars ? html`<${Rate} stars=${f.stars} />` : mine ? 'İzledim' : 'İzledi'}<//></li>`)}</ul>
     ${films.length > FIRST && !more && html`<button class="btn calm slim" onClick=${() => setMore(true)}>${films.length} filmin hepsini gör</button>`}
     ${films.some((f) => f.poster) && html`<${Credit} />`}`;
+}
+
+// Film yorumları: en yenisi başta
+export function FilmNotes({ films, mine }) {
+  const [more, setMore] = useState(false);
+  const list = films.filter((f) => f.note?.trim()).reverse();
+  if (!list.length) return null;
+  return html`<section class="stack tight"><h2>${mine ? 'Film yorumlarım' : 'Film yorumları'}</h2>
+    ${list.slice(0, more ? undefined : 3).map((f) => html`<blockquote class="card" key=${filmKey(f)}><p class="row between"><b>${f.title}</b>${f.stars > 0 && html`<${Rate} stars=${f.stars} />`}</p><p style="margin-top:4px">${f.note.trim()}</p></blockquote>`)}
+    ${list.length > 3 && !more && html`<button class="btn calm slim" onClick=${() => setMore(true)}>${list.length} yorumun hepsini gör</button>`}</section>`;
 }
 
 /* ---- vizyondaki filmin künyesi ve gerçek seans sayfası ---- */

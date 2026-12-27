@@ -20,7 +20,7 @@ export function Favs({ who, mine }) {
   if (!list.length) return mine ? html`<button class="item" onClick=${() => go('favs')}><${Icon} name="heart" /><span class="grow"><b>Favorilerini ekle</b><br /><span class="mute small">Favori yönetmenin, celebrity crush’ın, hiç sevmediğin klasik</span></span><${Icon} name="next" /></button>` : null;
   const cards = list.filter((f) => f.pick), lines = list.filter((f) => f.options);
   return html`<section class="stack tight"><div class="row between"><h2>${mine ? 'Favorilerim' : 'Favorileri'}</h2>${mine && html`<button class="link" onClick=${() => go('favs')}>Düzenle</button>`}</div>
-    ${cards.length > 0 && html`<ul class="reel">${cards.map((f) => html`<li key=${f.id} class="pick"><${FilmCard} film=${filmInfo(who.favs[f.id])}>${f.short || f.label}<//></li>`)}</ul>`}
+    ${cards.length > 0 && html`<ul class="reel">${cards.map((f) => html`<li key=${f.id} class="pick"><${FilmCard} under film=${filmInfo(who.favs[f.id])}>${f.short || f.label}<//></li>`)}</ul>`}
     ${lines.length > 0 && html`<dl class="card lines">${lines.map((f) => html`<div key=${f.id}><dt>${f.label}</dt><dd>${favText(f, who.favs[f.id])}</dd></div>`)}</dl>`}
   </section>`;
 }

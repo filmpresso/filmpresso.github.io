@@ -1,9 +1,9 @@
 // Uygulamanın durumu ve ondan okunan bilgiler. Deneme sürümü de gerçek sunucu da aynı durumu doldurur;
 // ekranlar yalnızca burayı okur. Kendi numaran her yerde "me" olarak geçer.
 import { useEffect, useState } from './lib.js';
-import { isPast, standing } from './rules.js';
+import { canReview, isPast, standing } from './rules.js';
 
-export const empty = () => ({ v: 1, me: null, people: [], meetups: [], requests: [], messages: [], blocked: [], seen: {}, photos: {}, drafts: {}, filter: 'all' });
+export const empty = () => ({ v: 1, me: null, people: [], meetups: [], requests: [], messages: [], blocked: [], friends: [], seen: {}, photos: {}, drafts: {}, filter: 'all' });
 let state = empty();
 let save = () => {};
 const listeners = new Set();
@@ -37,4 +37,11 @@ export const messagesOf = (mid) => state.messages.filter((x) => x.meetup === mid
 export const unread = (mid) => messagesOf(mid).filter((x) => x.from !== 'me' && x.at > (state.seen[mid] || 0)).length;
 export const visibleMeetups = () => state.meetups.filter((m) => !m.cancelled && m.at > Date.now() && !m.members.some((p) => state.blocked.includes(p))).sort((a, b) => a.at - b.at);
 export const myMeetups = () => state.meetups.filter((m) => m.members.includes('me') || myRequest(m.id)).sort((a, b) => a.at - b.at);
-export const attention = () => myMeetups().filter((m) => m.members.includes('me') && !m.cancelled).reduce((n, m) => n + unread(m.id) + (m.host === 'me' && !isPast(m) ? pendingFor(m.id).length : 0), 0);
+// Arkadaşlar: state.friends içinde { id, state: 'friend' | 'sent' | 'got' }
+export const friendOf = (pid) => state.friends.find((f) => f.id === pid)?.state || '';
+const pals = (st) => state.friends.filter((f) => f.state === st && !state.blocked.includes(f.id)).map((f) => person(f.id)).filter(Boolean);
+export const friends = () => pals('friend').sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+export const friendAsks = () => pals('got');
+export const hasMet = (pid) => state.meetups.some((m) => !m.cancelled && m.members.includes('me') && m.members.includes(pid));
+export const toReview = () => state.meetups.filter((m) => canReview(m, 'me')).sort((a, b) => b.at - a.at);
+export const attention = () => toReview().length + myMeetups().filter((m) => m.members.includes('me') && !m.cancelled).reduce((n, m) => n + unread(m.id) + (m.host === 'me' && !isPast(m) ? pendingFor(m.id).length : 0), 0);

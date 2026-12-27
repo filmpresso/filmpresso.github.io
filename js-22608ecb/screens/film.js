@@ -24,7 +24,7 @@ export function Playing() {
     <ul class="reel" aria-busy=${!now}>
       ${!now && [1, 2, 3, 4].map((i) => html`<li key=${`bos${i}`} class="pick" aria-hidden="true"><span class="poster empty-card"></span></li>`)}
       ${list.map(({ f, n }) => html`<li key=${f.key}><button class="pick" aria-label=${`${f.full || f.title}: ${n ? `${n} buluşma var` : 'buluşmayı sen başlat'}`} onClick=${() => go('film', { id: f.key, film: slim(f) })}>
-        <${FilmCard} film=${f}><span class=${`mark ${n ? 'has' : 'go'}`}>${n ? `${n} buluşma` : 'Sen başlat'}</span><//></button></li>`)}
+        <${FilmCard} under film=${f}><span class=${`mark ${n ? 'has' : 'go'}`}>${n ? `${n} buluşma` : 'Sen başlat'}</span><//></button></li>`)}
       ${now && html`<li key="other"><button class="pick add" onClick=${() => startMeetup()}><${Icon} name="plus" size="26" weight="2.6" /><b>Başka film</b></button></li>`}
     </ul></section>`;
 }

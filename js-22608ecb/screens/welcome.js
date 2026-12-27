@@ -1,9 +1,10 @@
-// Kayıt: telefon ve yaş → SMS kodu → ad ve ilçe → izlenen filmler. Hesabı olan kişi koddan sonra içeri girer.
+// Kayıt: Google ya da telefon → ad, yaş ve ilçe → izlenen filmler. Hesabı olan kişi doğrudan içeri girer.
+// Google açıkken yeni üyeler onunla girer; telefon, eski hesaplar için bağlantı olarak durur.
 import { html, useEffect, useState } from '../lib.js';
 import { go } from '../nav.js';
-import { api, DEMO, DEMO_CODE, draft, setDraft } from '../store.js';
+import { api, DEMO, DEMO_CODE, draft, GOOGLE, setDraft } from '../store.js';
 import { ageOn, birthIso, checkProfile, DISTRICTS, formatBirth, formatPhone, isAdult, isPhone } from '../rules.js';
-import { HabitPicker, PhotoPicker, Problem, Top } from '../ui.js';
+import { HabitPicker, notify, PhotoPicker, Problem, Top } from '../ui.js';
 import { FilmShelf } from '../shelf.js';
 
 const EMPTY = { step: 'phone', member: false, phone: '', birth: '', name: '', district: '', bio: '', photo: null, films: [], habits: [] };
@@ -37,6 +38,31 @@ const Birth = ({ d, hint }) => {
     <p id="birth-hint" class=${`hint ${problem ? 'bad' : ''}`} aria-live="polite">${problem || hint}</p>`;
 };
 
+const Agree = () => html`<p class="hint">Devam edince <button type="button" class="inline" onClick=${() => go('rules')}>topluluk kurallarını</button> kabul etmiş olursun. Bilgilerini nasıl kullandığımız <button type="button" class="inline" onClick=${() => go('privacy')}>gizlilik sayfasında</button> yazıyor.</p>`;
+// Google, başka bir uygulamanın (Instagram gibi) içinde açılan sayfada giriş yaptırmaz; kişi sayfayı tarayıcısında açmalı.
+const INSIDE = /Instagram|FBAN|FBAV|FB_IAB|musical_ly|TikTok|Snapchat|Twitter|LinkedInApp|Line\/|; wv\)/i.test(navigator.userAgent);
+function OpenInBrowser() {
+  const copy = async () => { try { await navigator.clipboard.writeText(`${location.origin}/`); notify({ text: 'Adres kopyalandı. Tarayıcına yapıştır.' }); } catch { notify({ text: `Tarayıcına şunu yaz: ${location.host}` }); } };
+  return html`<div class="panel">
+    <h2>Tarayıcında aç</h2>
+    <p>Bu sayfa şu an başka bir uygulamanın içinde açık. Google burada giriş yapmana izin vermiyor.</p>
+    <p>Üstteki üç noktaya dokunup sayfayı Safari ya da Chrome’da aç. Ya da adresi kopyala: <b>${location.host}</b></p>
+    <button class="btn dark" onClick=${copy}>Adresi kopyala</button>
+    <p class="hint">Telefonla açtığın bir hesabın mı var? <button type="button" class="inline" onClick=${() => up({ byPhone: true, member: true })}>Telefonla giriş yap</button></p>
+  </div>`;
+}
+function Google() {
+  const [problem, setProblem] = useState('');
+  const start = async () => { try { await api.google(); } catch { setProblem('Google sayfası açılamadı, yeniden dene.'); } };
+  return html`<div class="panel">
+    <button class="btn dark" onClick=${start}>Google ile devam et</button>
+    ${problem && html`<${Problem} text=${problem} />`}
+    <p class="hint">Kod ya da yeni şifre gerekmez. Filmpresso 18 yaş ve üzeri içindir, doğum tarihin sonraki adımda sorulur.</p>
+    <${Agree} />
+    <p class="hint">Telefonla açtığın bir hesabın mı var? <button type="button" class="inline" onClick=${() => up({ byPhone: true, member: true })}>Telefonla giriş yap</button></p>
+  </div>`;
+}
+
 function Phone({ d }) {
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,6 +74,7 @@ function Phone({ d }) {
     setBusy(true);
     try { await api.sendCode(d.phone); up({ step: 'code', sent: Date.now() }); } catch (err) { setProblem(err.message); setBusy(false); }
   };
+  const google = GOOGLE && !d.byPhone;
   return html`<div class="welcome">
     <div class="hero">
       <p class="strong">Antalya</p>
@@ -55,15 +82,16 @@ function Phone({ d }) {
       <div><h1 tabindex="-1">Film<span>presso</span></h1><p class="lead">Önce film, sonra kahve.</p>
         <p style="margin-top:8px">Hemen kaydol, buluşmalara göz at.</p></div>
     </div>
-    <form class="panel" onSubmit=${submit}>
+    ${google ? html`<${INSIDE ? OpenInBrowser : Google} />` : html`<form class="panel" onSubmit=${submit}>
       <div class="field"><label for="phone">Telefon numaran</label>
         <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="05__ ___ __ __" value=${formatPhone(d.phone)} onInput=${(e) => up({ phone: formatPhone(e.target.value) })} /></div>
       ${d.member ? html`<p class="hint">${hint}</p>` : html`<${Birth} d=${d} hint=${hint} />`}
       ${problem && html`<${Problem} text=${problem} />`}
       <button class="btn dark" disabled=${!ready || busy}>${d.member ? 'Giriş yap' : 'Kaydol'}</button>
-      ${!DEMO && html`<p class="hint">${d.member ? 'Hesabın yok mu?' : 'Hesabın var mı?'} <button type="button" class="inline" onClick=${() => { setProblem(''); up({ member: !d.member }); }}>${d.member ? 'Kaydol' : 'Giriş yap'}</button></p>`}
+      ${GOOGLE && html`<button type="button" class="link" onClick=${() => { setProblem(''); up({ byPhone: false, member: false }); }}>Google ile devam et</button>`}
+      ${!DEMO && !GOOGLE && html`<p class="hint">${d.member ? 'Hesabın yok mu?' : 'Hesabın var mı?'} <button type="button" class="inline" onClick=${() => { setProblem(''); up({ member: !d.member }); }}>${d.member ? 'Kaydol' : 'Giriş yap'}</button></p>`}
       ${!d.member && html`<p class="hint">Kaydolunca <button type="button" class="inline" onClick=${() => go('rules')}>topluluk kurallarını</button> kabul etmiş olursun.${!DEMO && html` Bilgilerini nasıl kullandığımız <button type="button" class="inline" onClick=${() => go('privacy')}>gizlilik sayfasında</button> yazıyor.`}</p>`}
-    </form>
+    </form>`}
   </div>`;
 }
 
@@ -102,7 +130,7 @@ function Code({ d }) {
 
 function You({ d }) {
   const [problem, setProblem] = useState('');
-  const [askBirth] = useState(!readBirth(d.birth).ok); // "Giriş yap"tan gelen ama hesabı olmayan kişi
+  const [askBirth] = useState(!readBirth(d.birth).ok); // Google'dan ya da "Giriş yap"tan gelen, hesabı olmayan kişi
   const next = (e) => {
     e.preventDefault();
     const p = checkProfile(d) || (!readBirth(d.birth).ok && (readBirth(d.birth).problem || 'Doğum tarihini gün, ay ve yıl olarak yaz.'));
@@ -110,8 +138,8 @@ function You({ d }) {
     if (!p) up({ step: 'films' });
   };
   return html`<form class="screen" onSubmit=${next}>
-    <${Top} onBack=${() => up({ step: 'phone' })} />
-    <div class="stack tight"><h1 tabindex="-1">Seni tanıyalım</h1><p>Profilinde adın, yaşın ve ilçen görünür. Telefonun ve doğum tarihin görünmez.</p></div>
+    <${Top} label=${d.google ? 'Çıkış' : 'Geri'} onBack=${() => (d.google ? api.signOut() : up({ step: 'phone' }))} />
+    <div class="stack tight"><h1 tabindex="-1">Seni tanıyalım</h1><p>Profilinde adın, yaşın ve ilçen görünür. ${d.google ? 'E-posta adresin' : 'Telefonun'} ve doğum tarihin görünmez.</p></div>
     <${PhotoPicker} who=${d} onChange=${(photo) => up({ photo })} />
     <div class="field"><label for="name">Adın</label><input id="name" value=${d.name} maxlength="30" autocomplete="given-name" placeholder="Yalnızca adın yeterli" onInput=${(e) => up({ name: e.target.value })} /></div>
     ${askBirth && html`<${Birth} d=${d} hint="Profilinde yaşın görünür, doğum tarihin görünmez." />`}
